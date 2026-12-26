@@ -1,0 +1,137 @@
+using System;
+using System.Linq;
+using System.Drawing;
+using System.Collections.Generic;
+namespace SuiFu {
+    // Coordinates here are relative to the frozen, completed PNG. The screenshot
+    // never changes during attachment retrieval, even if the view overshoots it.
+    internal sealed class Walk {
+        readonly int[] pixels;
+        readonly int w,h,view;
+        Frame previous;
+        public int At{get;private set;}
+        public int Bottom{get{return h-view;}}
+        public int Width{get{return w;}}
+        public int Height{get{return h;}}
+        public bool TopSeen{get;private set;}
+        public bool EndSeen{get;private set;}
+        public int Direction{get;private set;}
+        public bool Done{get{return TopSeen&&EndSeen;}}
+        public int Pages{get;private set;}
+        public Walk(Stitch frozen,int[] bitmap){
+            w=frozen.Width;h=frozen.Height;view=frozen.Last.Height;
+            if(bitmap.Length!=w*h)throw new ArgumentException("invalid source");
+            pixels=bitmap;At=frozen.ViewTop;previous=frozen.Last;
+            Direction=At<=Bottom/2?-1:1;
+        }
+        public bool SamePixels(Frame frame,int top,Rectangle area){
+            if(frame.Width!=w||frame.Height!=view)return false;
+            var box=Rectangle.Intersect(area,new Rectangle(0,Math.Max(0,-top),w,Math.Max(0,Math.Min(view,h-top)-Math.Max(0,-top))));
+            if(box.Width<18||box.Height<18)return false;
+            int n=0,bad=0;
+            long error=0;
+            for(int y=box.Top+3;y<box.Bottom-3;y+=Math.Max(1,box.Height/103))
+            for(int x=box.Left+3;x<box.Right-3;x+=Math.Max(1,box.Width/113)){
+                int a=frame.Pixels[y*w+x],b=pixels[(y+top)*w+x];
+                int d=Math.Max(Math.Abs((a&255)-(b&255)),Math.Max(Math.Abs(((a>>8)&255)-((b>>8)&255)),Math.Abs(((a>>16)&255)-((b>>16)&255))));
+                n++;if(d>25)bad++;error+=Math.Min(64,d);
+            }
+            return n>=80&&bad*100<n*3&&error<n*3;
+        }
+        public bool Check(Frame frame){
+            return SamePixels(frame,At,new Rectangle(0,0,w,view));
+        }
+        public void Visit(){
+            TopSeen|=At<=0;EndSeen|=At>=Bottom;Pages++;
+            if(TopSeen)Direction=1;
+            if(EndSeen)Direction=-1;
+        }
+        // Match the full visible part of the frozen shot, not just the strip
+        // common to the last two frames. Reject ambiguity even if the direction
+        // looks plausible. This matters for many nearly identical chat bubbles.
+        double Distance(Frame f,int top,int stride) {
+            int low=Math.Max(0,-top)+4, high=Math.Min(view,h-top)-4;
+            if(high-low<view*.35)return double.MaxValue;
+            long loss=0;int n=0;
+            int step=Math.Max(2,w/stride);
+            for(int y=low;y<high;y+=Math.Max(1,(high-low)/stride)){
+                int pos=(top+y)*w;
+                for(int x=4+(y%step);x<w-4;x+=step) {
+                    int a=f.Pixels[y*w+x],b=pixels[pos+x];
+                    loss+=Math.Min(80,Math.Abs((a&255)-(b&255))+Math.Abs(((a>>8)&255)-((b>>8)&255)));
+                    n++;
+                }
+            }
+            return loss/(double)Math.Max(1,n);
+        }
+        public bool Within(Rectangle b){return b.Left>=0&&b.Right<=w&&b.Top+At>=0&&b.Bottom+At<=h&&b.Width>=20&&b.Height>=18;}
+        public bool Move(Frame next){
+            if(Done||next.Width!=w||next.Height!=view||Check(next))return false;
+            var align=Stitch.Match(previous,next);
+            int top;
+            if(align.Status==Quality.Aligned&&!align.Repeated&&Distance(next,At+align.Delta,171)<.004){
+                if(Math.Sign(align.Delta)!=Direction||Math.Abs(align.Delta)>view*.66)return false;
+                top=At+align.Delta;
+            }else{
+                var options=new List<KeyValuePair<int,double>>();
+                for(int d=-(int)(view*.66);d<=view*.66;d++){
+                    int t=At+d;
+                    if(t>Bottom+view*.62||t< -view*.62)continue;
+                    double rough=Distance(next,t,48);
+                    if(rough<6)options.Add(new KeyValuePair<int,double>(t,rough));
+                }
+                var pick=options.OrderBy(x=>x.Value).Take(18)
+                    .Select(o=>new KeyValuePair<int,double>(o.Key,Distance(next,o.Key,219)))
+                    .OrderBy(x=>x.Value).ToArray();
+                if(pick.Length==0||pick[0].Value>2.8||pick.Length>1&&pick[1].Value-pick[0].Value<.035)return false;
+                top=pick[0].Key;
+                if(Math.Sign(top-At)!=Direction)return false;
+            }
+            if(top>Bottom+view*.62||top< -view*.62||!SamePixels(next,top,new Rectangle(0,0,w,view)))return false;
+            previous=next;At=top;return true;
+        }
+    }
+    internal sealed class AttachmentRow {
+        public string name;
+        public bool image,video,voice;
+        public Rectangle bounds;
+        public string issue;
+        public Asset asset;
+        public string method;
+        public bool IsMatch(Rectangle b,bool img,string file){
+            if(img!=image||!string.Equals(file,name,StringComparison.OrdinalIgnoreCase))return false;
+            var common=Rectangle.Intersect(bounds,b);
+            return Math.Abs(bounds.Top-b.Top)<=10&&common.Width>Math.Min(bounds.Width,b.Width)*.6&&common.Height>Math.Min(bounds.Height,b.Height)*.66;
+        }
+    }
+    internal sealed class Ledger {
+        public readonly List<AttachmentRow> Rows=new List<AttachmentRow>();
+        public bool Overflow;
+        // A clipped row may reappear in full on the next view. Do not invoke a
+        // menu on the strip, or pull a file whose card extends outside the shot.
+        readonly List<Rectangle> strips=new List<Rectangle>();
+        public void Partial(Rectangle visible) {
+            if(visible.Width<18||visible.Height<8)return;
+            if(strips.Count>=750){Overflow=true;return;}
+            strips.Add(visible);
+        }
+        public int Unresolved {
+            get{return strips.Count(b=>!Rows.Any(r=>{
+                var covered=r.bounds;
+                covered.Inflate(6,6);
+                return covered.Contains(b);
+            }));}
+        }
+        public AttachmentRow Add(Rectangle b,bool image,string name){
+            var existing=Rows.FirstOrDefault(r=>r.IsMatch(b,image,name));
+            if(existing!=null)return existing;
+            if(Rows.Count>=90){Overflow=true;return null;}
+            var row=new AttachmentRow{bounds=b,name=name,image=image,issue="未取到原件",method=""};
+            if(!image&&(name==null||!Formats.Accepts(name)))row.issue=name==null?"文件名不完整":"暂不支持此格式";
+            Rows.Add(row);return row;
+        }
+        public bool Reliable{
+            get{return !Overflow&&Unresolved==0&&Rows.Count>0&&Rows.All(a=>a.asset!=null&&a.issue==null&&!String.IsNullOrEmpty(a.method));}
+        }
+    }
+}

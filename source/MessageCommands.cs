@@ -1,0 +1,254 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows.Automation;
+namespace SuiFu {
+    sealed partial class WeChatMenu {
+        const uint CancelPopup=0x10;
+        static readonly string[] SaveNames={"另存为...","另存为…","另存为","另存為...","另存為…","另存為","Save as...","Save as…","Save as"};
+        class Popup {
+            public AutomationElement copy,save;
+            public IntPtr handle;
+        }
+        Popup FindPopup(Point at){
+            var windows=AutomationElement.RootElement.FindAll(TreeScope.Children,new PropertyCondition(AutomationElement.ProcessIdProperty,(int)pid));
+            foreach(AutomationElement top in windows) {
+                var info=top.Current;
+                var hwnd=new IntPtr(info.NativeWindowHandle);
+                if(hwnd==target||!Owner(hwnd,pid)||info.IsOffscreen||info.ClassName=="#32770")continue;
+                if(info.ClassName!="mmui::XMenu"&&info.ControlType!=ControlType.Menu)continue;
+                var b=Box(top);b.Inflate(64,64);
+                if(!b.Contains(at)||b.Width>1300||b.Height>1850)continue;
+                var menu=new Popup{handle=hwnd};
+                var nodes=top.FindAll(TreeScope.Descendants,new OrCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.MenuItem),
+                    new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::XMenuView")));
+                foreach(AutomationElement button in nodes){
+                    var d=button.Current;
+                    if(d.IsOffscreen||!d.IsEnabled||d.ProcessId!=(int)pid)continue;
+                    var caption=Compact(d.Name);
+                    if(CopyNames.Contains(caption,StringComparer.OrdinalIgnoreCase)){
+                        if(menu.copy!=null)return null;menu.copy=button;
+                    }
+                    if(SaveNames.Contains(caption,StringComparer.OrdinalIgnoreCase)){
+                        if(menu.save!=null)return null;menu.save=button;
+                    }
+                }
+                return menu;
+            }
+            return null;
+        }
+        Popup OpenMenu(TargetRow hit,Frame frame){
+            Guard();
+            var point=Inside(hit.rect,area,frame);
+            if(point.IsEmpty||FindPopup(point)!=null)return null;
+            for(int attempt=0;attempt<2;attempt++){
+                Guard();
+                var child=Win.WindowFromPoint(point);
+                if(!Owner(child,pid)||Win.Root(point)!=target||!AtPoint(hit.element,point,pid)||!Fresh(area,point,frame))return null;
+                token.ThrowIfCancellationRequested();
+                if(attempt==0)PostMessage(child,0x007B,child,XY(point.X,point.Y));
+                else{
+                    // Deliver a context click to this verified client only, without moving the pointer.
+                    var c=point;
+                    if(!ScreenToClient(child,ref c))return null;
+                    if(!PostMessage(child,0x0204,new IntPtr(2),XY(c.X,c.Y)))return null;
+                    PostMessage(child,0x0205,IntPtr.Zero,XY(c.X,c.Y));
+                }
+                for(int k=0;k<6;k++){
+                    Pause(72);
+                    if(!Owner(Win.GetForegroundWindow(),pid))return null;
+                    var menu=FindPopup(point);
+                    if(menu!=null)return menu;
+                }
+            }
+            return null;
+        }
+        void Dismiss(Popup menu){
+            if(menu!=null&&Owner(menu.handle,pid)&&menu.handle!=target){
+                try{
+                    var top=AutomationElement.FromHandle(menu.handle).Current;
+                    if(top.ClassName=="mmui::XMenu"||top.ControlType==ControlType.Menu)
+                        PostMessage(menu.handle,CancelPopup,IntPtr.Zero,IntPtr.Zero);
+                }catch{}
+            }
+        }
+        bool InvokeMenu(Popup menu,bool save){
+            var node=save?menu.save:menu.copy;
+            if(node==null||!Owner(menu.handle,pid))return false;
+            var foreground=Win.GetForegroundWindow();
+            if(foreground!=menu.handle&&foreground!=target)return false;
+            var current=node.Current;
+            if(!current.IsEnabled||current.IsOffscreen||!Owner(menu.handle,pid)||
+               !(save?SaveNames:CopyNames).Contains(Compact(current.Name),StringComparer.OrdinalIgnoreCase))return false;
+            token.ThrowIfCancellationRequested();
+            object invoke;
+            if(node.TryGetCurrentPattern(InvokePattern.Pattern,out invoke)){
+                ((InvokePattern)invoke).Invoke();
+                return true;
+            }
+            // Some WeChat builds use XMenuView without an Invoke provider.
+            var box=Box(node);
+            if(box.Width<20||box.Height<8||box.Height>140)return false;
+            var pt=new Point(box.Left+box.Width/2,box.Top+box.Height/2);
+            if(Win.Root(pt)!=menu.handle||!AtPoint(node,pt,pid))return false;
+            var child=Win.WindowFromPoint(pt);
+            if(!Owner(child,pid)||!ScreenToClient(child,ref pt))return false;
+            token.ThrowIfCancellationRequested();
+            if(!PostMessage(child,0x201,new IntPtr(1),XY(pt.X,pt.Y)))return false;
+            return PostMessage(child,0x202,IntPtr.Zero,XY(pt.X,pt.Y));
+        }
+        bool Back(){
+            for(int i=0;i<15;i++){
+                Pause(55);
+                if(Foreground()&&Win.ValidTarget(area,target)&&walk.Check(Win.Capture(area)))return true;
+            }
+            return false;
+        }
+        void Take(TargetRow hit,Frame frame){
+            var item=hit.item;
+            Popup popup=OpenMenu(hit,frame);
+            if(popup==null){item.issue="无法定位这条消息的菜单";return;}
+            Asset chosen=null,bitmap=null;
+            bool allowSave=popup.save!=null;
+            string method="复制";
+            var before=Win.GetClipboardSequenceNumber();
+            if(popup.copy!=null&&!item.video){
+                if(InvokeMenu(popup,false)){
+                    for(int i=0;i<18;i++){
+                        Pause(65);var after=Win.GetClipboardSequenceNumber();
+                        if(after==before)continue;
+                        if(!Owner(Win.GetClipboardOwner(),pid))throw new InvalidOperationException("剪贴板已被其他程序更改，停止取件。");
+                        var temp=new List<Asset>();
+                        int count=FilesIn.FromClipboard(temp,pid,after,item.image,item.name,false);
+                        if(count==0)continue;
+                        if(temp[0].Name.StartsWith("剪贴板副本-",StringComparison.Ordinal))bitmap=temp[0];
+                        else chosen=temp[0];
+                        break;
+                    }
+                }else Dismiss(popup);
+                if(!Back())throw new InvalidOperationException("微信菜单没有关闭或聊天位置已改变。");
+                popup=null;
+            }
+            if(chosen==null&&allowSave){
+                method="另存为";
+                if(popup==null)popup=OpenMenu(hit,frame);
+                if(popup!=null){
+                    if(InvokeMenu(popup,true))chosen=SaveFromDialog(item);
+                    else Dismiss(popup);
+                }
+            }else if(popup!=null)Dismiss(popup);
+            if(!Back())throw new InvalidOperationException("未回到同一处消息，已停止取件。");
+            if(chosen==null&&bitmap!=null){
+                method="剪贴板副本";
+                chosen=new Asset("剪贴板副本-"+(result.Files.Count+1).ToString("00")+".png",bitmap.Bytes);
+            }
+            if(chosen==null){item.issue="微信未提供文件，可能未下载或已过期";return;}
+            FilesIn.Append(result.Files,chosen,file=>{
+                result.Link(file,item.bounds);
+                item.asset=file;item.method=method;
+                item.issue=method=="剪贴板副本"?"只有位图副本，请核对":null;
+            });
+            if(item.asset==null)item.issue="附件无效或本批超过限制";
+        }
+        bool OwnedDialog(IntPtr dialog){
+            if(dialog==IntPtr.Zero||dialog==target||!Owner(dialog,pid)||Win.GetForegroundWindow()!=dialog)return false;
+            IntPtr root=dialog;
+            for(int i=0;i<5;i++){
+                root=GetWindow(root,4);
+                if(root==target)return true;
+                if(root==IntPtr.Zero||!Owner(root,pid))break;
+            }
+            return false;
+        }
+        static AutomationElement FileEdit(AutomationElement dialog){
+            var fields=dialog.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit));
+            foreach(AutomationElement field in fields){
+                var c=field.Current;
+                if(!c.IsEnabled||c.IsOffscreen)continue;
+                var parent=TreeWalker.ControlViewWalker.GetParent(field);
+                var id=parent==null?"":parent.Current.AutomationId;
+                if(c.AutomationId=="1148"||c.AutomationId=="1001"||id=="1148"||id=="FileNameControlHost")return field;
+            }
+            return null;
+        }
+        Asset SaveFromDialog(AttachmentRow item){
+            AutomationElement dialog=null;
+            IntPtr popup=IntPtr.Zero;
+            for(int i=0;i<30;i++){
+                Pause(80);popup=Win.GetForegroundWindow();
+                if(!Owner(popup,pid))throw new InvalidOperationException("已离开微信，未继续保存。");
+                if(!OwnedDialog(popup))continue;
+                var d=AutomationElement.FromHandle(popup);
+                var c=d.Current;
+                if(c.ClassName=="#32770"&&new[]{"另存为","另存為","保存","儲存","Save As","Save"}.Contains(c.Name,StringComparer.OrdinalIgnoreCase)){
+                    dialog=d;break;
+                }
+            }
+            if(dialog==null)return null;
+            string folder=null,path=null;bool created=false,submitted=false;
+            try{
+                AutomationElement edit=null,ok=null;
+                for(int i=0;i<10&&OwnedDialog(popup);i++){
+                    edit=FileEdit(dialog);
+                    ok=dialog.FindFirst(TreeScope.Descendants,new AndCondition(
+                        new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+                        new PropertyCondition(AutomationElement.AutomationIdProperty,"1")));
+                    if(edit!=null&&ok!=null)break;
+                    Pause(65);
+                }
+                if(edit==null||ok==null||!OwnedDialog(popup)||!ok.Current.IsEnabled||ok.Current.IsOffscreen)return null;
+                if(!new[]{"保存","保存(S)","儲存","儲存(S)","Save"}.Contains(Compact(ok.Current.Name),StringComparer.OrdinalIgnoreCase))return null;
+                var value=edit.GetCurrentPattern(ValuePattern.Pattern) as ValuePattern;
+                var button=ok.GetCurrentPattern(InvokePattern.Pattern) as InvokePattern;
+                if(value==null||button==null||value.Current.IsReadOnly)return null;
+                var original=Path.GetFileName(value.Current.Value??"");
+                // Never consume a path or a directory suggested by an untrusted message.
+                string name=item.image||item.video?original:item.name;
+                if(!Formats.Accepts(name)||item.image&&!Asset.IsImage(name)||item.video&&!Formats.Video(name))return null;
+                if(!item.image&&!string.IsNullOrEmpty(original)&&!string.Equals(original,name,StringComparison.OrdinalIgnoreCase)&&
+                   !string.Equals(original,Path.GetFileNameWithoutExtension(name),StringComparison.OrdinalIgnoreCase))return null;
+                folder=Path.Combine(WorkingRoot,Guid.NewGuid().ToString("N"));
+                if(Directory.Exists(folder))return null;
+                Directory.CreateDirectory(folder);created=true;
+                for(var q=new DirectoryInfo(folder);q!=null;q=q.Parent)
+                    if((q.Attributes&FileAttributes.ReparsePoint)!=0)return null;
+                path=Path.Combine(folder,"saved"+Path.GetExtension(name));
+                if(path.Length>=240||!OwnedDialog(popup)||File.Exists(path))return null;
+                token.ThrowIfCancellationRequested();
+                value.SetValue(path);
+                if(!OwnedDialog(popup)||!string.Equals(value.Current.Value,path,StringComparison.OrdinalIgnoreCase)||File.Exists(path))return null;
+                token.ThrowIfCancellationRequested();
+                submitted=true;button.Invoke();
+                long length=-1;
+                for(int i=0;i<38;i++){
+                    Pause(110);
+                    var f=new FileInfo(path);
+                    if(!f.Exists||f.Length<=0||!Foreground())continue;
+                    if(length!=f.Length){length=f.Length;continue;}
+                    if(length>Formats.Limit(name))return null;
+                    try{
+                        var read=FilesIn.ReadLocal(path);
+                        if(read!=null)return new Asset(name,read.Bytes);
+                    }catch(IOException){}
+                }
+                return null;
+            }finally{
+                if(OwnedDialog(popup)){
+                    try{
+                        var cancel=dialog.FindFirst(TreeScope.Descendants,new AndCondition(
+                            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+                            new PropertyCondition(AutomationElement.AutomationIdProperty,"2")));
+                        if(cancel!=null&&OwnedDialog(popup)&&new[]{"取消","Cancel"}.Contains(Compact(cancel.Current.Name),StringComparer.OrdinalIgnoreCase))
+                            ((InvokePattern)cancel.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+                    }catch{}
+                }
+                // Only this operation's generated path, never a recursive delete.
+                try{if(submitted&&path!=null&&File.Exists(path))File.Delete(path);}catch{}
+                try{if(created&&folder!=null)Directory.Delete(folder,false);}catch{}
+            }
+        }
+    }
+}
