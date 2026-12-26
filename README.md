@@ -4,6 +4,10 @@
 
 **0.4 试用版**　·　Windows 10 / 11 x64　·　本地处理　·　[操作说明](build/guide.txt)　·　[查看带编号的长图](docs/example.png)
 
+**[下载 Windows 试用版](https://github.com/XXXia-art/SuiFu/raw/45b75b4a5f7ea002946312d270f533030765cd04/v0.4.0/SuiFu-0.4-Windows-x64.zip)**　·　[五份示例材料](https://github.com/XXXia-art/SuiFu/raw/45b75b4a5f7ea002946312d270f533030765cd04/v0.4.0/SuiFu-0.4-Example.zip)　·　[版本说明和其他下载](https://github.com/XXXia-art/SuiFu/releases/tag/v0.4.0)
+
+若点击后没有开始下载，请先登录 GitHub，再从 [下载目录](https://github.com/XXXia-art/SuiFu/tree/downloads/v0.4.0) 打开所需文件并点击 **Download raw file**。
+
 ## 快速上手
 
 1. 将 SuiFu-0.4-Windows-x64.zip 完整解压到本地，双击 SuiFu.exe。需要 .NET Framework 4.8 和 Microsoft Edge WebView2 Runtime。
