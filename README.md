@@ -2,9 +2,13 @@
 
 **在微信里点两处，在 AI 对话框里粘贴一次。** 随附 0.7.1 是一个约 210 KB 的 Windows 快捷键工具。没有主窗口、任务栏按钮、常驻的工具条或托盘菜单。
 
-**0.7.1 兼容修复**　支持通过消息列表标识、鼠标下的控件或前台微信分隔线定位聊天区。普通模式用 **Ctrl + Alt + L**，微信多选复制后用 **Ctrl + Alt + B**。
+**[下载随附 0.7.1 · Windows 10 / 11 x64 修复版（约 154 KiB）](https://github.com/XXXia-art/SuiFu/raw/28adf7d5c55d7ddbf5e12716fdb00e67420ec62d/v0.7.1/SuiFu-0.7.1-Windows-x64.zip)**
 
-[使用说明](build/guide.txt)　·　[0.7.0 发布记录](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.0)　·　[0.5 旧版](https://github.com/XXXia-art/SuiFu/releases/tag/v0.5.0)
+文件名为 **SuiFu-0.7.1-Windows-x64.zip**。如果没有自动开始下载，请打开[压缩包文件页](https://github.com/XXXia-art/SuiFu/blob/28adf7d5c55d7ddbf5e12716fdb00e67420ec62d/v0.7.1/SuiFu-0.7.1-Windows-x64.zip)，点击右上角的 **Download raw file**。 绿色 **Code** 菜单中的 **Download ZIP** 只包含源码。
+
+[0.7.1 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.1)　·　[使用说明](build/guide.txt)　·　[SHA-256 校验值](https://github.com/XXXia-art/SuiFu/blob/28adf7d5c55d7ddbf5e12716fdb00e67420ec62d/v0.7.1/SHA256SUMS.txt)　·　[旧版 0.7.0](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.0)
+
+**0.7.1 兼容修复**　支持通过消息列表标识、鼠标下的控件或前台微信分隔线定位聊天区。普通模式用 **Ctrl + Alt + L**，微信多选复制后用 **Ctrl + Alt + B**。
 
 ![随附两笔选段的离线交互演示，左侧说明只在样例中出现](docs/preview.png)
 
