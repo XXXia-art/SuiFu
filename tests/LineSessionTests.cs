@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Windows.Forms;
 using SuiFu;
 namespace System.Windows.Forms {
-    enum Keys{Escape,F6,F8,L}
+    enum Keys{Escape,F6,F8,L,B}
     partial class Control{
         public IntPtr Handle=>new IntPtr(500);
         public bool IsDisposed=>false;

@@ -21,7 +21,9 @@ namespace SuiFu {
         public static SelectionBatch Selected(IntPtr initialChat) {
             var seq=Win.GetClipboardSequenceNumber();
             var pid=Win.Pid(Win.GetClipboardOwner());
-            var paths=Paths(0,seq,true);
+            if(initialChat!=IntPtr.Zero&&(pid==0||pid!=Win.Pid(initialChat)||Win.GetForegroundWindow()!=initialChat))
+                throw new InvalidOperationException("请先在当前微信中多选附件并复制");
+            var paths=Paths(initialChat==IntPtr.Zero?0:pid,seq,true);
             if(paths==null)throw new InvalidOperationException("剪贴板正忙或已变化，请在微信重新多选复制。");
             string outbox=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SuiFu","Outbox")+Path.DirectorySeparatorChar;
             if(paths.Any(s=>s.StartsWith(outbox,StringComparison.OrdinalIgnoreCase)))
@@ -39,7 +41,7 @@ namespace SuiFu {
                 var h=GetClipboardData(15);if(h==IntPtr.Zero)return new string[0];
                 uint n=DragQueryFile(h,0xFFFFFFFF,null,0);
                 if(explicitBatch&&n>Formats.CountMax)throw new InvalidOperationException("所选附件超过 30 份，请分批复制。未导入任何文件。");
-                if(n>Formats.CountMax||(pid!=0&&n!=1))return null;
+                if(n>Formats.CountMax||(!explicitBatch&&pid!=0&&n!=1))return null;
                 var paths=new List<string>();
                 for(uint i=0;i<n;i++){
                     var s=new StringBuilder(512);uint read=DragQueryFile(h,i,s,512);

@@ -11,6 +11,7 @@ namespace SuiFu {
         public readonly List<Asset> Files=new List<Asset>();
         public readonly List<Folio> Pins=new List<Folio>();
         public bool Complete {get;private set;}
+        public bool ScreenshotOnly {get;private set;}
         public string Reason {get;private set;}
         public uint Expected {get;private set;}
         public struct Folio{
@@ -32,7 +33,7 @@ namespace SuiFu {
             return !string.IsNullOrEmpty(row.name)&&string.Equals(file.Name,row.name,StringComparison.OrdinalIgnoreCase);
         }
         public static Delivery Prepare(Outcome r){
-            if(r==null||!r.LineMode||r.SelectionCount!=0||r.Files.Count<1||r.Files[0]==null||
+            if(r==null||!r.LineMode||r.Files.Count<1||r.Files[0]==null||
                r.Files[0].Name!="聊天截图.png"||!Asset.Valid("聊天截图.png",r.Files[0].Bytes)||
                r.Width<180||r.Height<ChatLines.Minimum||r.Height>28000||(long)r.Width*r.Height>40000000)
                 throw new InvalidDataException("无法验证选中的聊天截图。");
@@ -41,6 +42,28 @@ namespace SuiFu {
             var used=new Dictionary<Asset,int>();
             bool ok=r.CheckedAll&&!r.Warning&&String.IsNullOrEmpty(r.Notice)&&!r.Seen.Overflow&&r.Seen.Unresolved==0&&
                 r.ExpectedClipboard.HasValue&&r.ClipboardEnd==r.ExpectedClipboard.Value;
+            if(r.NoProvider){
+                // Separate state: no green/blue success receipt, no sidecars,
+                // no fallback if anything was attempted or the view changed.
+                job.ScreenshotOnly=r.AllowScreenshotOnly&&!r.CheckedAll&&!r.Warning&&
+                    String.IsNullOrEmpty(r.Notice)&&r.Files.Count==1&&r.Rows.Count==0&&
+                    r.Seen.Rows.Count==0&&!r.Seen.Overflow&&r.Seen.Unresolved==0&&
+                    r.SelectionCount==0&&r.ExplicitBatch==null&&r.ExpectedClipboard==r.ClipboardEnd;
+                return job;
+            }
+            if(r.SelectionCount!=0||r.ExplicitBatch!=null){
+                // Explicit selection is an independent mode. Keep the exact
+                // order and duplicates, never infer a pin from a filename.
+                var batch=r.ExplicitBatch;
+                if(!ok||batch==null||!batch.Matches(r)||r.Seen.Rows.Count!=0||r.Rows.Count!=0)return job;
+                foreach(var f in r.Files.Skip(1)){
+                    if(!Asset.Valid(f.Name,f.Bytes)||f.Name.Length>152)
+                        throw new InvalidDataException("附件名称或内容无效");
+                    job.Files.Add(new Asset((job.Files.Count+1).ToString("00")+"_"+f.Name,f.Bytes));
+                }
+                job.Complete=true;
+                return job;
+            }
             long total=0;
             foreach(var row in r.Seen.Rows.OrderBy(x=>x.bounds.Top).ThenBy(x=>x.bounds.Left)){
                 if(!Verified(r,row)){ok=false;continue;}
@@ -72,11 +95,11 @@ namespace SuiFu {
         public string[] Save(string home){
             var packet=Packet.FromNative(Files);
             if(written!=null)throw new InvalidOperationException();
-            written=packet.Publish(Path.Combine(home,Complete?"Outbox":"Review"));
+            written=packet.Publish(Path.Combine(home,Complete||ScreenshotOnly?"Outbox":"Review"));
             return (string[])written.Clone();
         }
         public bool CopyVerified(string[] paths,Func<uint> sequence,Func<string[],uint,bool> publish){
-            if(usedOnce||!Complete||written==null||paths==null||!paths.SequenceEqual(written)||paths.Length!=Files.Count||sequence()!=Expected)return false;
+            if(usedOnce||!Complete&&!ScreenshotOnly||written==null||paths==null||!paths.SequenceEqual(written)||paths.Length!=Files.Count||sequence()!=Expected)return false;
             for(int i=0;i<paths.Length;i++){
                 var file=new FileInfo(paths[i]);
                 if(!file.Name.StartsWith((i+1).ToString("00")+"_")||!file.Exists||

@@ -18,6 +18,10 @@ namespace SuiFu {
         public int Top;
         public readonly Ledger Seen=new Ledger();
         public int SelectionCount;
+        // Only the shortcut path may offer a clearly labelled screenshot
+        // when no attachment provider responds and no operation was attempted.
+        public bool AllowScreenshotOnly,NoProvider;
+        public SelectionBatch ExplicitBatch;
         public bool CheckedAll,LineMode;
         public uint ClipboardEnd;
         // May advance only for an explicit WeChat copy from this capture.

@@ -38,7 +38,7 @@ namespace SuiFu {
         readonly Outcome result=new Outcome();
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly TaskCompletionSource<Outcome> finished=new TaskCompletionSource<Outcome>();
-        readonly bool requested;
+        readonly bool requested,skipProvider;
         readonly SelectionBatch selected;
         uint clipboardBefore;
         int blocked;
@@ -48,12 +48,12 @@ namespace SuiFu {
         string msg="";
         DateTime msgUntil=DateTime.MinValue;
         public CaptureSession(Control owner,Rectangle area,bool autoRequested,SelectionBatch selection=null,IntPtr chat=default(IntPtr),
-                              Func<ICaptureMeter> toolbar=null,uint? initialClipboard=null){
+                              Func<ICaptureMeter> toolbar=null,uint? initialClipboard=null,bool providerStalled=false){
             host=owner;this.area=area;
             middle=new Point(area.X+area.Width/2,area.Y+area.Height/2);
             target=Win.Root(middle);pid=Win.Pid(target);
             bool lineMode=chat!=IntPtr.Zero;
-            if(lineMode&&(chat!=target||Win.GetForegroundWindow()!=target||!WeChatMenu.IsWeChat(target)||selection!=null))
+            if(lineMode&&(chat!=target||Win.GetForegroundWindow()!=target||!WeChatMenu.IsWeChat(target)||selection!=null&&toolbar!=null))
                 throw new InvalidOperationException("请保持同一个微信窗口在前台。");
             if(!lineMode&&toolbar==null)throw new ArgumentException("A manual rectangle needs a toolbar.");
             if(!Win.ValidTarget(area,target)||!Win.GetWindowRect(target,out previous))
@@ -61,7 +61,11 @@ namespace SuiFu {
             displayed=Win.Capture(area);
             if(!lineMode)stack=new Stitch(displayed);
             selected=selection;requested=autoRequested&&selected==null;
-            if(selected!=null)selected.Bind(result);
+            skipProvider=providerStalled&&lineMode&&toolbar==null;
+            if(selected!=null){
+                selected.Bind(result);
+                if(lineMode)result.ExplicitBatch=selected;
+            }
             clipboardBefore=initialClipboard??Win.GetClipboardSequenceNumber();
             meter=toolbar==null?null:toolbar();
             if(lineMode){
@@ -112,7 +116,7 @@ namespace SuiFu {
             if(ended)return;
             if(meter==null){
                 if(!reading)picker.Hint(alert!=null?(alert.Contains("上限")?"已达上限，请回滚":"未接上，请回滚"):
-                    Win.UtcNow<msgUntil?msg:null);
+                    Win.UtcNow<msgUntil?msg:selected!=null&&lines==null?"起 · "+selected.Count+" 份已选":null);
                 return;
             }
             if(picker!=null&&!reading){
@@ -317,11 +321,19 @@ namespace SuiFu {
                 if(selected!=null){
                     var reason=selected.Check(result,target,Win.Pid(target),Win.GetClipboardSequenceNumber(),WeChatMenu.IsWeChat(target));
                     if(reason.Length>0)reasons.Add(reason);
+                    if(export.ExplicitBatch!=null){
+                        if(Win.Pid(Win.GetClipboardOwner())!=pid||selected.Sequence!=clipboardBefore)
+                            reasons.Add("剪贴板来源已变化");
+                        export.ExpectedClipboard=selected.Sequence;
+                    }
                     export.CheckedAll=reasons.Count==0;
+                }else if(requested&&skipProvider&&ChatPane.LookupActive&&!uncertain&&WeChatMenu.IsWeChat(target)){
+                    export.ExpectedClipboard=clipboardBefore;
+                    export.NoProvider=true;export.AllowScreenshotOnly=true;
                 }else if(requested&&WeChatMenu.IsWeChat(target)&&!uncertain){
                     meter?.Retrieving();
                     Collecting?.Invoke();
-                    var working=new Outcome();
+                    var working=new Outcome{AllowScreenshotOnly=meter==null&&picker!=null};
                     working.Files.AddRange(result.Files);
                     string status=await Collect(working,pixels);
                     if(status==null)reasons.Add("微信取件超时，已保留聊天截图和手动补入的文件。");
@@ -336,14 +348,14 @@ namespace SuiFu {
                 }else if(requested&&!uncertain)reasons.Add("未检测到 Windows 微信，可拖入原件匹配。");
                 if(cancelledByUser&&meter==null){CloseMeter();finished.TrySetResult(null);return;}
                 export.Top=0;export.LineMode=picker!=null;
-                if(export.LineMode&&!requested)reasons.Add("已按两条横线截取。未启用回看取件，可自行粘贴附件。");
+                if(export.LineMode&&!requested&&selected==null)reasons.Add("已按两条横线截取。未启用回看取件，可自行粘贴附件。");
                 if(requested&&export.ExpectedClipboard.HasValue&&Win.GetClipboardSequenceNumber()!=export.ExpectedClipboard.Value)
                     reasons.Add("剪贴板已更新，未整批复制。");
                 export.Frames=stack.Count;export.Width=stack.Width;export.Height=range.Height;
                 export.Warning=reasons.Count>0;
                 export.Notice=String.Join(" ",reasons);
                 export.ClipboardEnd=selected==null?(export.ExpectedClipboard??clipboardBefore):selected.Sequence;
-                if(meter==null&&export.Files.Count>0)export.ChatPixels=crop;
+                if(meter==null&&selected==null&&export.Files.Count>0)export.ChatPixels=crop;
                 export.Files.Insert(0,new Asset("聊天截图.png",bytes));
                 CloseMeter();
                 finished.TrySetResult(export);

@@ -36,7 +36,7 @@ namespace SuiFu {
             face=new Font(warning?"Microsoft YaHei UI":"SimSun",(warning?14:16)*d,FontStyle.Regular,GraphicsUnit.Pixel);
             var screen=Screen.FromPoint(pointer).WorkingArea;
             var measure=TextRenderer.MeasureText(message,face);
-            int w=Math.Min(screen.Width-16,measure.Width+(int)(83*d)),h=(int)(61*d);
+            int w=Math.Min(screen.Width-16,measure.Width+(int)(102*d)),h=(int)(61*d);
             int x=Math.Max(screen.Left+6,Math.Min(screen.Right-w-6,pointer.X-w/2));
             int y=pointer.Y+(int)(12*d);
             if(y+h>screen.Bottom)y=pointer.Y-h-(int)(12*d);

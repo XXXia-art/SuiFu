@@ -22,6 +22,13 @@ namespace SuiFu {
         [DllImport("user32.dll")]internal static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll")]internal static extern uint GetClipboardSequenceNumber();
         [DllImport("user32.dll")]internal static extern IntPtr GetClipboardOwner();
+        [DllImport("user32.dll")]static extern bool GetClientRect(IntPtr h,out Rect r);
+        [DllImport("user32.dll")]static extern bool ClientToScreen(IntPtr h,ref Point point);
+        public static Rectangle ClientArea(IntPtr h){
+            Rect r;var origin=Point.Empty;
+            if(!GetClientRect(h,out r)||!ClientToScreen(h,ref origin))return Rectangle.Empty;
+            return new Rectangle(origin.X,origin.Y,r.right-r.left,r.bottom-r.top);
+        }
         [DllImport("user32.dll")]internal static extern bool GetWindowRect(IntPtr h,out Rect r);
         [StructLayout(LayoutKind.Sequential)]internal struct Rect {public int left,top,right,bottom;}
         [DllImport("dwmapi.dll")]internal static extern int DwmFlush();

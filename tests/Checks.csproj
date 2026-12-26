@@ -14,6 +14,7 @@
     <Compile Include="../source/Stitch.cs"/>
     <Compile Include="../source/ChatLines.cs"/>
     <Compile Include="../source/ChatPane.cs"/>
+    <Compile Include="../source/ChatLayout.cs"/>
     <Compile Include="../source/CaptureSession.cs"/>
     <Compile Include="../source/Outcome.cs"/>
     <Compile Include="../source/SelectionBatch.cs"/>

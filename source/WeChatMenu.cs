@@ -95,16 +95,20 @@ namespace SuiFu {
         }
         List<TargetRow> Scan(Frame frame){
             Guard();
-            var root=AutomationElement.FromHandle(target);
-            var rows=root.FindAll(TreeScope.Descendants,new OrCondition(
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatTextItemView"),
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatImageItemView"),
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatVideoItemView"),
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatVoiceItemView"),
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatBubbleItemView"),
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatFileItemView"),
-                new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::ChatBubbleReferItemView")));
-            var hits=new List<TargetRow>();bool visible=false;
+            var hits=new List<TargetRow>();bool visible=false,hasRows=false;
+            System.Collections.IEnumerable rows;
+            try{
+                var root=AutomationElement.FromHandle(target);
+                rows=root.FindAll(TreeScope.Descendants,ChatPane.MessageRows());
+            }catch(Exception ex)when(result.AllowScreenshotOnly&&walk.Pages==0&&result.Files.Count==0&&
+                (ex is System.Runtime.InteropServices.COMException||ex is ElementNotAvailableException||
+                 ex is InvalidOperationException||ex is UnauthorizedAccessException)){
+                // No menu interaction took place. A stale/absent provider is
+                // different from a failure after retrieving part of a batch.
+                Guard();
+                if(!walk.Check(Win.Capture(area)))throw new InvalidOperationException("聊天画面已变化，未复制");
+                result.NoProvider=true;return hits;
+            }
             foreach(AutomationElement row in rows){
                 token.ThrowIfCancellationRequested();
                 var data=row.Current;
@@ -112,6 +116,7 @@ namespace SuiFu {
                 var screen=Box(row);
                 var r=Rectangle.Intersect(screen,area);
                 if(r.Width<18||r.Height<1)continue;
+                hasRows=true;
                 var local=new Rectangle(r.Left-area.Left,r.Top-area.Top,r.Width,r.Height);
                 var loc=new Rectangle(local.Left,walk.At+local.Top,local.Width,local.Height);
                 var clipped=walk.Span.InImage(loc,walk.Width);
@@ -145,6 +150,11 @@ namespace SuiFu {
                 if(!video&&!img&&(label==null||!Formats.Accepts(label)))continue;
                 hits.Add(new TargetRow{item=item,element=row,rect=r});
             }
+            // Do not replay scroll events through a client without any
+            // recognised UIA rows. No menu or file operation has run yet.
+            if(!hasRows&&walk.Pages==0&&result.AllowScreenshotOnly&&result.Files.Count==0){
+                Guard();result.NoProvider=true;
+            }
             if(visible)walk.MarkReadable();
             return hits.OrderBy(x=>x.rect.Top).ToList();
         }
@@ -175,6 +185,7 @@ namespace SuiFu {
                 var frame=Win.Capture(area);
                 if(!walk.Check(frame))throw new InvalidOperationException("聊天内容已变化，已停止取件。");
                 var rows=Scan(frame);
+                if(result.NoProvider)return;
                 foreach(var hit in rows){
                     if(!tried.Add(hit.item))continue;
                     if(result.Files.Count>=Formats.CountMax){hit.item.issue="超过本批数量上限";continue;}

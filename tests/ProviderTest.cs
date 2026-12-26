@@ -10,6 +10,7 @@ namespace System.Windows {
     public readonly record struct Point(double X,double Y);
 }
 namespace System.Windows.Automation {
+    class ElementNotAvailableException:Exception{}
     enum TreeScope {Children,Descendants}
     enum ControlType {Window,Menu,MenuItem,Edit,Button,ListItem,List}
     interface ITest {bool Test(AutomationElement e);}
@@ -18,11 +19,11 @@ namespace System.Windows.Automation {
         public bool Test(AutomationElement e)=>Equals(Name switch{
             "pid"=>e.ProcessId,"class"=>e.ClassName,"type"=>e.ControlType,"id"=>e.AutomationId,_=>null},Value);
     }
-    class AndCondition:ITest {
+    class AndCondition:Condition {
         ITest[] tests;public AndCondition(params ITest[] args){tests=args;}
         public bool Test(AutomationElement e)=>tests.All(x=>x.Test(e));
     }
-    class OrCondition:ITest {
+    class OrCondition:Condition {
         ITest[] tests;public OrCondition(params ITest[] args){tests=args;}
         public bool Test(AutomationElement e)=>tests.Any(x=>x.Test(e));
     }
@@ -47,8 +48,15 @@ namespace System.Windows.Automation {
     class AutomationElement {
         public const string ClassNameProperty="class",ProcessIdProperty="pid",ControlTypeProperty="type",AutomationIdProperty="id";
         public static AutomationElement RootElement=>Win.Desktop;
-        public static AutomationElement FromHandle(IntPtr h)=>Win.Desktop.Children.Single(e=>e.NativeWindowHandle==h.ToInt32());
-        public static AutomationElement FromPoint(System.Windows.Point q)=>Win.Chat.Children.FirstOrDefault(e=>e.BoundingRectangle.Contains((int)q.X,(int)q.Y));
+        public static AutomationElement FromHandle(IntPtr h){
+            if(Win.scenario=="stalled"){
+                Interlocked.Increment(ref PortTests.Probes);
+                PortTests.ResumeProvider.Wait(TimeSpan.FromSeconds(6));
+            }
+            if(Win.scenario=="unavailable")throw new ElementNotAvailableException();
+            return Win.Desktop.Children.Single(e=>e.NativeWindowHandle==h.ToInt32());
+        }
+        public static AutomationElement FromPoint(System.Windows.Point q)=>LayoutTests.RawHit??Win.Chat.Children.FirstOrDefault(e=>e.BoundingRectangle.Contains((int)q.X,(int)q.Y));
         public List<AutomationElement> Children=new();
         public AutomationElement Parent;
         public AutomationElement Current=>this;
@@ -96,6 +104,7 @@ namespace SuiFu {
         }
         public struct Rect{public int left,top,right,bottom;}
         public static uint seq=1;
+        public static Rectangle ClientArea(IntPtr h)=>LayoutTests.Client;
         public static int at,w,h,view;
         public static string scenario;
         public static int[] px;
@@ -105,14 +114,17 @@ namespace SuiFu {
         public static List<string> saved=new(),copied=new();
         public static IntPtr GetForegroundWindow()=>new IntPtr(front);
         public static bool ValidTarget(Rectangle r,IntPtr handle)=>handle.ToInt32()==1&&front==1;
-        public static bool GetWindowRect(IntPtr handle,out Rect bounds){bounds=new Rect{left=0,top=0,right=w,bottom=view+(PortTests.On?110:0)};return true;}
+        public static bool GetWindowRect(IntPtr handle,out Rect bounds){bounds=new Rect{left=0,top=0,right=LayoutTests.Client.IsEmpty?w:LayoutTests.Client.Width,bottom=LayoutTests.Client.IsEmpty?view+(PortTests.On?110:0):LayoutTests.Client.Height};return true;}
         public static uint Pid(IntPtr handle)=>(uint)(handle.ToInt32() is 1 or 2 or 3?10:99);
         public static IntPtr GetClipboardOwner()=>new IntPtr(scenario=="owner"?9:1);
         public static uint GetClipboardSequenceNumber()=>seq;
         public static IntPtr Root(Point p)=>new IntPtr(front);
         public static IntPtr WindowFromPoint(Point p)=>new IntPtr(front);
         public static BitmapStub Grab(Rectangle r)=>new BitmapStub(r);
-        public static Frame Capture(Rectangle r){if(LineOverlay.Visible)throw new Exception("guide in screenshot");return Slice(at);}
+        public static Frame Capture(Rectangle r){if(LineOverlay.Visible)throw new Exception("guide in screenshot");if(LayoutTests.Image!=null&&r==LayoutTests.Client){LayoutTests.Captures++;return LayoutTests.Image;}
+            if(LayoutTests.Image!=null&&(r.Width!=w||r.Height!=view||r.X!=303||r.Y!=62))
+                throw new Exception("wrong visual crop "+r);
+            return Slice(at);}
         public static Frame Slice(int t){
             var p=new int[w*view];
             Array.Copy(px,t*w,p,0,p.Length);
