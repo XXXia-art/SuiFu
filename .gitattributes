@@ -1,0 +1,4 @@
+*.zip binary
+*.html binary
+SHA256SUMS.txt -text
+*.md text eol=lf
