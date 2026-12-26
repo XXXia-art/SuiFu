@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>随附 · 试试两线选段</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#172f30;--muted:#526b6c;--border:#d5e2df;--green:#106c57;--blue:#255fb3;--paper:#fff}
+body{margin:0;background:#f3f6f5;font:14px/1.6 "Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;color:var(--ink)}
+button{background:var(--paper);font:inherit;color:var(--green);font-weight:600;border:1px solid #bdd4cc;cursor:pointer;border-radius:9px;line-height:1.4;padding:10px 14px;transition:background .12s}
+button:hover:enabled{background:#ecf6f1}
+.primary{color:white;background:var(--green);border-color:transparent}
+.primary:hover:enabled{background:#0a5544}
+button:disabled{opacity:.55;cursor:not-allowed}
+button:focus-visible,#port:focus-visible{outline:3px solid #4983ce;outline-offset:-3px}
+[hidden]{display:none!important}
+h1,h2,p{margin:0}
+header{background:white;border-bottom:1px solid var(--border)}
+.wrap{width:min(1110px,94%);margin:auto}
+.row{display:flex;align-items:center;gap:12px;justify-content:space-between}
+header .wrap{height:65px}
+.brand{font-size:21px;font-weight:750;display:flex;gap:11px;align-items:center}
+.brand small{color:#5c7371;font-size:13px;padding-left:13px;border-left:1px solid var(--border);font-weight:450}
+.badge{font-size:12px;color:#32745f;display:flex;gap:7px;align-items:center}
+.badge:before{content:"";background:#27936f;width:7px;height:7px;border-radius:50%}
+.intro{padding:23px 0 19px}
+h1{font-size:clamp(22px,2.2vw,28px);letter-spacing:.3px;line-height:1.5}
+.intro p{margin-top:4px;color:var(--muted);font-size:14px}
+.intro .row{flex:none}
+#restart{display:flex;gap:7px;align-items:center}
+main{display:grid;grid-template-columns:minmax(0,1.57fr) minmax(295px,1fr);align-items:start;gap:22px}
+.panel{min-width:0;border-radius:15px;background:var(--paper);border:1px solid var(--border);overflow:hidden;box-shadow:0 5px 18px #17433106}
+.chatHead{padding:13px 18px;background:#fff;height:61px}
+.chatHead strong{font-size:16px}
+.chatHead small{font-size:12px;margin-left:10px;color:var(--muted)}
+.state{padding:5px 11px;border-radius:8px;font-size:13px;font-weight:600;background:#e7f5ed;color:var(--green)}
+.state.blue{background:#e9f1fc;color:var(--blue)}
+#port{background:#ededed;position:relative;height:clamp(370px,calc(100vh - 324px),675px);overflow:auto;overscroll-behavior:contain;scrollbar-color:#a4b5b1 #eceeed;scrollbar-width:thin;touch-action:pan-y;user-select:none;cursor:crosshair}
+#port.finished{cursor:default}
+#board{position:relative;isolation:isolate;overflow:hidden}
+#conversation{display:block;width:100%;pointer-events:none}
+.cover{position:absolute;left:0;right:0;background:#1a353d4b;pointer-events:none}
+#before{top:0}#after{bottom:0}
+.guide{position:absolute;height:2px;left:0;right:0;background:currentColor;color:var(--green);pointer-events:none;box-shadow:0 1px 0 white,0 -1px 0 white;z-index:2;transform:translateY(-1px)}
+.guide:before,.guide:after{content:"";position:absolute;top:-4px;width:10px;height:10px;border-radius:50%;background:currentColor;border:1px solid white;box-shadow:0 1px 5px #05140f27}
+.guide:before{left:2px}.guide:after{right:2px}
+.guide span{position:absolute;top:-31px;left:15px;color:white;background:var(--green);font-size:12px;font-weight:650;padding:4px 12px;border-radius:6px 6px 0 0;box-shadow:0 2px 5px #21463216}
+.guide.end{color:var(--blue)}
+.guide.end span{left:auto;right:15px;background:var(--blue)}
+.guide.below span{top:2px;border-radius:0 0 6px 6px}
+.chatFoot{padding:13px 17px;color:var(--muted);font-size:13px;min-height:52px}
+#height{font-variant-numeric:tabular-nums;white-space:nowrap;color:#485e62}
+.result{padding:19px 21px}
+h2{font-size:18px;margin:0}
+#phase{font-size:13px;color:var(--green);font-weight:600}
+#count{margin:6px 0 15px;color:#456462}
+#overview{display:flex;justify-content:center;align-items:center;border:1px solid var(--border);height:clamp(170px,calc(100vh - 601px),282px);background:#f3f7f5;border-radius:10px;position:relative;overflow:hidden;padding:9px}
+#map{position:relative;height:100%;box-shadow:0 1px 4px #12372b24;aspect-ratio:724/1526}
+#mini{height:100%;width:auto;display:block}
+#area{position:absolute;left:-1px;right:-1px;top:0;height:0;box-shadow:0 0 0 1000px #1e35393a;border-block:2px solid var(--green)}
+#area.live{border-bottom-color:var(--blue)}
+#outImg{display:block;max-width:100%;max-height:100%;cursor:zoom-in;box-shadow:0 0 0 1px #0001}
+#enlarge{position:absolute;right:8px;bottom:8px;font-size:12px;background:#fffd;padding:5px 10px;backdrop-filter:blur(3px)}
+#files{margin:12px 0 0;padding:0;list-style:none}
+#files li{display:flex;align-items:center;gap:12px;padding:9px 0;border-bottom:1px solid #e6eeeb;font-weight:550}
+#files li:last-child{border:0}
+#files small{margin-left:auto;color:var(--muted);font-weight:400}
+.type{display:inline-grid;place-items:center;min-width:39px;height:29px;border-radius:6px;color:#236654;background:#e4f4ee;font-size:11px;font-weight:680}
+.type.pdf{background:#f9ebe7;color:#a04333}
+.type.csv{background:#e9eff7;color:#345978}
+#tip{margin-top:14px;font-size:13px;color:var(--muted);line-height:1.8}
+#tip.warn{background:#fff6eb;color:#8c4e12;border-radius:8px;padding:9px 12px}
+#actions{margin-top:15px;gap:8px;flex-wrap:wrap}
+#actions button{flex:auto}
+.details{margin-top:14px;border-top:1px solid var(--border);padding-top:14px;color:var(--muted);font-size:13px;line-height:1.8}
+.details b{color:var(--ink);display:block;margin-bottom:3px}
+kbd{display:inline-block;padding:0 5px;border-radius:4px;border:1px solid var(--border);border-bottom-width:2px;font:12px/1.6 system-ui;color:#315e55;background:white;white-space:nowrap}
+footer{display:flex;justify-content:space-between;align-items:center;padding:14px 0 18px;color:var(--muted);font-size:12px;gap:8px}
+.link{border:none;font-size:inherit;padding:2px;background:none}
+dialog{border:1px solid var(--border);border-radius:15px;padding:14px;max-width:min(94vw,940px);max-height:92vh;overscroll-behavior:contain}
+dialog::backdrop{background:#081e21a6}
+dialog img{max-width:100%;display:block}
+dialog button{display:block;margin:0 0 10px auto;position:sticky;top:0}
+pre{font-size:12px;white-space:pre-wrap;word-break:break-word}
+@media(max-width:900px){.wrap{width:95%}main{gap:14px}.result{padding:15px}.chatHead{padding:10px 13px}.chatHead small{display:none}.intro{align-items:flex-start}.intro .row{gap:6px}.intro button{font-size:13px;padding:8px 9px}}
+@media(max-width:755px){.wrap{width:min(94%,630px)}header .wrap{height:53px}.brand{font-size:18px;gap:9px}.brand small{font-size:12px;padding-left:9px}main{display:block}.intro{padding:14px 0;display:block}.intro p{font-size:13px}.intro .row{justify-content:flex-start;margin-top:10px}#port{height:min(50vh,450px)}.chatHead{height:51px}.chatFoot{padding:10px 13px;min-height:40px}.result{margin-top:14px}#overview{height:220px}#overview.waiting{display:none}footer{align-items:flex-start;flex-wrap:wrap}}
+</style>
+</head>
+<body>
+<header><div class="wrap row"><div class="brand"><svg width="32" height="32" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="10" fill="#126353"/><path d="M10 10.5h9M10 16h5M10 21.5h3M19 23l6.5-6.5a2.1 2.1 0 0 0-3-3l-7.4 7.4a4.2 4.2 0 0 0 6 6L29 19" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>随附<small>两线选段</small></div><span class="badge">离线演示</span></div></header>
+<div class="wrap">
+<section class="intro row"><div><h1>点两下，选出一段聊天</h1><p>在消息之间点一下，滚动到另一端，再点一下。也可以从下往上选。</p></div>
+<div class="row"><button id="preset">看一次换图示例</button><button id="restart"><svg width="16" height="16" stroke="currentColor" stroke-width="1.7" fill="none" viewBox="0 0 20 20"><path d="M3 3v6h6M3 9a7.3 7.3 0 1 1 2 6"/></svg>重新选段</button></div></section>
+<main>
+<section class="panel">
+<div class="chatHead row"><div><strong>林工 · 导轨座建模</strong><small>虚构订单</small></div><span class="state" id="state" role="status">点选起点</span></div>
+<div id="port" tabindex="0" role="region" aria-label="在聊天中选择两条横线，可上下滚动。方向键微调，回车确定">
+<div id="board">
+<img id="conversation" width="724" alt="一段包含两张图纸、验收 PDF 和用料清单的示例对话" draggable="false">
+<div id="before" class="cover"></div><div id="after" class="cover"></div>
+<div id="pin" class="guide" hidden><span>起点</span></div><div id="pointer" class="guide" hidden><span>点选起点</span></div>
+</div>
+</div>
+<div class="chatFoot row"><span id="flow">移动鼠标预览横线，单击确定位置。</span><span id="height"></span></div>
+</section>
+<aside class="panel result" id="result">
+<div class="row"><h2 id="label">选段预览</h2><span id="phase">等待选择</span></div>
+<p id="count" aria-live="polite">聊天中的文字、缩略图和文件卡片都会保留。</p>
+<div id="overview" class="waiting"><div id="map"><img id="mini" alt="聊天全貌"><div id="area" hidden></div></div><img id="outImg" alt="导出的聊天长截图" hidden><button hidden id="enlarge">查看长图</button></div>
+<ul id="files"></ul>
+<p id="tip">试试只选客户说「那张作废」之后的消息，看看新版图纸和 PDF 是否跟了过来。</p>
+<div id="actions" class="row" hidden><button class="primary" id="save">下载选中材料</button><button id="png">保存长图</button></div>
+<div class="details"><b>在 Windows 微信里使用</b>启动随附，按 <kbd>Ctrl + Alt + L</kbd> 唤出横线。第二次单击后自动结束，看到「已复制」再到 AI 输入框按 <kbd>Ctrl + V</kbd>。<br>网页演示只使用内置材料，可下载结果核对。</div>
+</aside>
+</main>
+<footer><span>随附 0.6　·　此页不访问微信，不读取剪贴板，不上传文件。</span><button id="license" class="link">开源组件与许可</button></footer>
+</div>
+<dialog id="viewer"><button onclick="this.parentElement.close()">关闭</button><img id="full" alt="选区的原始像素" hidden><pre id="notice" hidden>@@LICENSE@@</pre></dialog>
+<script>@@FFLATE@@</script>
+<script>
+const images=@@MATERIAL@@;
+const $=id=>document.getElementById(id),port=$('port'),board=$('board'),source=$('conversation')
+const H=1526,W=724
+const rows=[
+ {top:256,end:406,name:'旧方案-A.png'},{top:658,end:808,name:'导轨座-B.png'},
+ {top:956,end:1037,name:'验收要求.pdf'},{top:1288,end:1369,name:'用料清单.csv'}
+]
+const data=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0))
+let keyboard=false,start=null,y=241,finished=false,press=null,hover=null,url='',batch=[],version=0
+const pct=a=>100*a/H+'%',clip=a=>Math.max(0,Math.min(H,Math.round(a)))
+const at=clientY=>{const r=board.getBoundingClientRect();return clip((clientY-r.top)*H/r.height)}
+function guide(node,p,text){
+ node.style.top=pct(p);node.hidden=false
+ node.classList.toggle('below',p*board.clientHeight/H-port.scrollTop<33)
+ node.firstChild.style.right=node===$('pointer')&&start===null?'15px':''
+ node.firstChild.style.left=node===$('pointer')&&start===null?'auto':''
+ node.firstChild.textContent=text
+}
+function entries(lo,hi){
+ const files=rows.filter(item=>item.top>=lo&&item.end<=hi)
+ const cuts=rows.filter(item=>item.end>lo&&item.top<hi&&!files.includes(item))
+ return {files,cuts}
+}
+function show(){
+ const choosing=start!==null
+ $('pointer').classList.toggle('end',choosing)
+ guide($('pointer'),y,finished?'终点':choosing?'点选终点':'点选起点')
+ $('pointer').hidden=choosing&&y===start&&!finished
+ $('pin').hidden=!choosing
+ $('before').style.height=$('after').style.height='0'
+ if(!choosing)return
+ const lo=Math.min(start,y),hi=Math.max(start,y)
+ guide($('pin'),start,'起点')
+ $('before').style.height=pct(lo);$('after').style.height=pct(H-hi)
+ $('area').hidden=false;$('area').style.top=pct(lo);$('area').style.height=pct(hi-lo)
+ $('area').classList.toggle('live',!finished)
+ $('height').textContent=(hi-lo)+' px'
+ if(finished)return
+ const {files,cuts}=entries(lo,hi)
+ $('flow').textContent='点一下确定终点，按 Esc 取消。'
+ const sy=start*board.clientHeight/H-port.scrollTop
+ if(sy<0)$('flow').textContent='↑ 起点在上方，单击即可结束。'
+ if(sy>port.clientHeight)$('flow').textContent='↓ 起点在下方，单击即可结束。'
+ $('count').textContent=hi===lo?'上下滚动或移动横线，选择另一端。':'已选 '+(hi-lo)+' px · 包含 '+files.length+' 份完整附件'
+ $('tip').className=cuts.length?'warn':''
+ $('tip').textContent=cuts.length?'横线穿过「'+cuts[0].name+'」，移到卡片外就能保留完整附件。':'将终点放在消息间的空隙。第二次单击后就会生成长图。'
+}
+function reset(keepPosition=false){
+ keyboard=false;version++;start=null;finished=false;press=null;hover=null;batch=[]
+ if(url){URL.revokeObjectURL(url);url=''}
+ if(!keepPosition)port.scrollTop=0
+ port.classList.remove('finished')
+ $('actions').hidden=$('enlarge').hidden=$('outImg').hidden=$('area').hidden=true
+ $('map').hidden=false;$('overview').classList.add('waiting')
+ $('files').replaceChildren()
+ $('state').textContent='点选起点';$('state').classList.remove('blue')
+ $('label').textContent='选段预览';$('phase').textContent='等待选择'
+ $('height').textContent='';$('flow').textContent='移动鼠标预览横线，单击确定位置。'
+ $('count').textContent='聊天中的文字、缩略图和文件卡片都会保留。'
+ $('tip').className='';$('tip').textContent='试试从「那张作废」上方选到「验收按你刚发的 PDF」下方，看看哪些文件会跟过来。'
+ y=port.scrollTop?at(port.getBoundingClientRect().top+port.clientHeight*.36):241
+ show()
+}
+async function select(p){
+ if(finished||!source.naturalWidth)return
+ y=clip(p)
+ if(start===null){
+  start=y;$('state').textContent='点选终点';$('state').classList.add('blue')
+  $('phase').textContent='正在选段';show();return
+ }
+ if(Math.abs(y-start)<18){show();$('flow').textContent='两条线太近，请换一个位置再点。';return}
+ finished=true;const token=++version
+ port.classList.add('finished')
+ const lo=Math.min(start,y),hi=Math.max(start,y),{files,cuts}=entries(lo,hi)
+ $('state').textContent='已完成';$('state').classList.remove('blue')
+ $('flow').textContent='只保留两条横线之间的聊天。'
+ $('phase').textContent='生成中…'
+ show()
+ const canvas=document.createElement('canvas')
+ canvas.width=W;canvas.height=hi-lo
+ canvas.getContext('2d').drawImage(source,0,lo,W,hi-lo,0,0,W,hi-lo)
+ const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
+ if(token!==version)return
+ if(!blob){$('tip').textContent='生成长图失败，请重新选择。';return}
+ const pixels=new Uint8Array(await blob.arrayBuffer())
+ if(token!==version)return
+ batch=[{name:'01_聊天记录.png',bytes:pixels},
+        ...files.map((r,i)=>({name:String(i+2).padStart(2,'0')+'_'+r.name,bytes:data(images[r.name])}))]
+ url=URL.createObjectURL(blob)
+ $('map').hidden=true;$('overview').classList.remove('waiting')
+ $('outImg').src=url;$('enlarge').hidden=$('outImg').hidden=false
+ $('files').replaceChildren()
+ for(const item of batch){
+  const li=document.createElement('li'),kind=document.createElement('span'),size=document.createElement('small')
+  const ext=item.name.split('.').pop()
+  kind.textContent=ext.toUpperCase();kind.className='type '+ext
+  size.textContent=Math.ceil(item.bytes.length/1024)+' KB'
+  li.append(kind,document.createTextNode(item.name),size);$('files').append(li)
+ }
+ $('count').textContent='1 张聊天长图 + '+files.length+' 份附件'
+ $('phase').textContent='共 '+batch.length+' 份文件';$('label').textContent='选段结果'
+ $('tip').className=cuts.length?'warn':''
+ $('tip').textContent=cuts.length?'横线穿过了「'+cuts.map(r=>r.name).join('」「')+'」，该文件未附带。请重新选在消息间。':'长图仅保留选中区域，没有画入横线。下载 ZIP 并解压，即可核对文件。'
+ $('actions').hidden=false;$('save').textContent='下载材料（'+batch.length+' 份）'
+ if(innerWidth<=755)$('result').scrollIntoView({block:'start',behavior:'smooth'})
+}
+board.addEventListener('pointermove',e=>{
+ if(finished||press||e.pointerType==='touch')return
+ keyboard=false;hover=e.clientY;y=at(hover);show()
+})
+board.addEventListener('pointerdown',e=>{
+ if(finished||!e.isPrimary||e.button!==0)return
+ press={id:e.pointerId,y:at(e.clientY),screen:e.clientY,scroll:port.scrollTop}
+ board.setPointerCapture(e.pointerId);y=press.y;show()
+})
+board.addEventListener('pointerup',e=>{
+ const a=press;press=null
+ if(!a||a.id!==e.pointerId||Math.abs(e.clientY-a.screen)>32||Math.abs(port.scrollTop-a.scroll)>5)return
+ hover=e.pointerType==='touch'?null:e.clientY
+ select(a.y)
+})
+board.addEventListener('pointercancel',()=>press=null)
+board.addEventListener('pointerleave',()=>hover=null)
+port.addEventListener('scroll',()=>{
+ if(hover===null&&!finished&&!press&&!(document.activeElement===port&&keyboard))y=at(port.getBoundingClientRect().top+port.clientHeight*.45)
+ if(!press&&!finished&&hover!==null)y=at(hover)
+ show()
+},{passive:true})
+port.addEventListener('contextmenu',e=>{e.preventDefault();reset(true)})
+window.addEventListener('resize',show)
+document.addEventListener('keydown',e=>{
+ if($('viewer').open)return
+ if(e.key==='Escape'||e.ctrlKey&&e.altKey&&e.code==='KeyL'){e.preventDefault();reset(true);port.focus({preventScroll:true});return}
+ if(document.activeElement!==port||finished)return
+ if(e.key==='Enter'){e.preventDefault();select(y)}
+ if(e.key==='ArrowUp'||e.key==='ArrowDown'){
+  e.preventDefault();keyboard=true;hover=null;y=clip(y+(e.key==='ArrowUp'?-1:1)*(e.shiftKey?32:2));show()
+  const sy=y*board.clientHeight/H-port.scrollTop
+  if(sy<8||sy>port.clientHeight-8)port.scrollTop=y*board.clientHeight/H-port.clientHeight/2
+ }
+})
+$('restart').onclick=()=>reset()
+$('preset').onclick=async()=>{
+ reset();await source.decode();port.scrollTop=450*board.clientHeight/H
+ await select(482);await select(1176)
+}
+function download(name,blob){
+ const a=document.createElement('a');a.download=name;a.href=URL.createObjectURL(blob)
+ document.body.append(a);a.click();a.remove()
+ setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+$('save').onclick=()=>download('随附-选段示例.zip',new Blob([fflate.zipSync(Object.fromEntries(batch.map(f=>[f.name,f.bytes])),{level:0})],{type:'application/zip'}))
+$('png').onclick=()=>download(batch[0].name,new Blob([batch[0].bytes],{type:'image/png'}))
+function inspect(terms){
+ $('notice').hidden=!terms;$('full').hidden=terms
+ if(!terms)$('full').src=url
+ $('viewer').showModal();$('viewer').scrollTop=0
+}
+$('enlarge').onclick=$('outImg').onclick=()=>inspect(false)
+$('license').onclick=()=>inspect(true)
+source.onload=()=>reset()
+source.src=$('mini').src='data:image/png;base64,'+images['含清单订单.png']
+</script>
+</body></html>

@@ -11,9 +11,10 @@ namespace System.Windows {
 }
 namespace System.Windows.Automation {
     enum TreeScope {Children,Descendants}
-    enum ControlType {Window,Menu,MenuItem,Edit,Button,ListItem}
+    enum ControlType {Window,Menu,MenuItem,Edit,Button,ListItem,List}
     interface ITest {bool Test(AutomationElement e);}
-    record PropertyCondition(string Name,object Value):ITest {
+    interface Condition:ITest{}
+    record PropertyCondition(string Name,object Value):Condition {
         public bool Test(AutomationElement e)=>Equals(Name switch{
             "pid"=>e.ProcessId,"class"=>e.ClassName,"type"=>e.ControlType,"id"=>e.AutomationId,_=>null},Value);
     }
@@ -56,7 +57,7 @@ namespace System.Windows.Automation {
         public Rectangle BoundingRectangle;
         public string ClassName="",Name="",AutomationId="",File="";
         public bool IsEnabled=>true;
-        public bool IsOffscreen=>false;
+        public bool IsOffscreen;
         public AutomationElement Add(AutomationElement e){e.Parent=this;Children.Add(e);return e;}
         public IEnumerable<AutomationElement> FindAll(TreeScope kind,ITest filter)=>Children.Where(e=>filter.Test(e)).ToArray();
         public AutomationElement FindFirst(TreeScope kind,ITest filter)=>FindAll(kind,filter).FirstOrDefault();
@@ -86,7 +87,7 @@ namespace SuiFu {
         static bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l)=>Win.Message(h,msg,w,l);
         void Pause(int ms){token.ThrowIfCancellationRequested();}
     }
-    internal static class Win {
+    internal static partial class Win {
         public class BitmapStub:IDisposable{
             Rectangle r;
             public BitmapStub(Rectangle b){r=b;}
@@ -111,7 +112,7 @@ namespace SuiFu {
         public static IntPtr Root(Point p)=>new IntPtr(front);
         public static IntPtr WindowFromPoint(Point p)=>new IntPtr(front);
         public static BitmapStub Grab(Rectangle r)=>new BitmapStub(r);
-        public static Frame Capture(Rectangle r)=>Slice(at);
+        public static Frame Capture(Rectangle r){if(LineOverlay.Visible)throw new Exception("guide in screenshot");return Slice(at);}
         public static Frame Slice(int t){
             var p=new int[w*view];
             Array.Copy(px,t*w,p,0,p.Length);
@@ -125,6 +126,9 @@ namespace SuiFu {
                 Chat.Add(new AutomationElement{ControlType=ControlType.ListItem,ClassName="mmui::"+id,Name=name,File=file,BoundingRectangle=b});
             }
             row("ChatTextItemView",80,52,301,50,"[文件] 不要打包.pdf","");
+            row("ChatTextItemView",80,522,354,45,"等一下，刚才发的是旧图，那张作废。","");
+            row("ChatTextItemView",80,583,345,45,"下面这张才是最终版，中间改成长槽了。","");
+            row("ChatTextItemView",80,1062,317,43,"交期也改了，6 月 27 日下午五点半前给我。","");
             row("ChatImageItemView",80,256,231,150,"图片","旧方案-A.png");
             row("ChatBubbleReferItemView",80,658,231,150,"图片","导轨座-B.png");
             row("ChatBubbleItemView",80,956,268,81,"文件\n验收要求.pdf\n180 KB","验收要求.pdf");

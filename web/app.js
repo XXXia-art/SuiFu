@@ -119,7 +119,7 @@ function changeView(asSample){
  $('own').textContent=asSample?'试自己的截图':'回到示例'
  $('solution').hidden=$('question').hidden=!asSample;$('solution').open=false
  $('guide').textContent=asSample?defaultGuide:'粘贴聊天长图，选择订单原件。点附件编号回到对应消息，需要时点「改位置」。预览导出图，确认后将长图和原件一起拖入 GPT。换客户时先清空。'
- if(desktop&&!asSample)$('guide').textContent='微信多选文件并复制，按 Ctrl + Alt + B 框选聊天，滚动后按 F8。看到「已复制」再到 AI 按 Ctrl + V。已有长图时，也可按 Ctrl + V 或点「粘贴附件」，再点「全部复制」。要换截图，请点「选择截图」。'
+ if(desktop&&!asSample)$('guide').textContent='按 Ctrl + Alt + L，在微信消息区点起点、滚动后点终点。两条横线都放在消息之间。看到「已复制」后，在 AI 输入框按 Ctrl + V。也可先多选复制附件，用 Ctrl + Alt + B 框选，按 F8 完成。已有截图时可点「粘贴附件」。'
  if(!asSample)$('cases').value='own'
 }
 async function start(pic,files,asSample=false){
@@ -138,7 +138,7 @@ async function start(pic,files,asSample=false){
  if(accepted.length>30||accepted.reduce((q,f)=>q+f.size,0)>100*1024*1024){skipped='候选超过 30 份或 100 MB，请改选小一点的项目文件夹。';accepted.length=0}
  else if(accepted.length!==files.length)skipped='已跳过 '+(files.length-accepted.length)+' 份重复截图、格式不符、空白或过大的文件。'
  pool=accepted.map((file,key)=>({file,key,image:imageType(file),pdf:isPDF(file),url:addURL(file),selected:false,copy:!pickedFor.has(file)&&ingest.has(file)&&file.name.startsWith('剪贴板副本-')}))
- if(!pic){render();return status((desktop?(pool.length?'已加入 '+pool.length+' 份候选。回到聊天窗口，按快捷键框选。':'在微信多选复制附件后，点「带附件截图」。也可以先截长图，再回来粘贴附件。'):'请先粘贴或拖入聊天截图。')+skipped,!!skipped)}
+ if(!pic){render();return status((desktop?(pool.length?'已加入 '+pool.length+' 份候选。回到聊天窗口，按快捷键框选。':'两条横线之间的聊天会保留。完成后，程序会尝试取回这一段的图片和文件。'):'请先粘贴或拖入聊天截图。')+skipped,!!skipped)}
  if(!shotType(pic)||pic.size>20*1024*1024||!pic.size){render();return status('需选择 20 MB 以内的 PNG、JPG 或 WebP 聊天截图。',true)}
  busy=true;render();status('正在读取聊天截图…')
  try{

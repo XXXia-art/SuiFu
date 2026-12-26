@@ -88,7 +88,6 @@ namespace SuiFu {
             public AutomationElement element;
             public Rectangle rect;
         }
-        bool unreadable;
         List<TargetRow> Scan(Frame frame){
             Guard();
             var root=AutomationElement.FromHandle(target);
@@ -107,11 +106,18 @@ namespace SuiFu {
                 if(data.ProcessId!=(int)pid||data.IsOffscreen)continue;
                 var screen=Box(row);
                 var r=Rectangle.Intersect(screen,area);
-                if(r.Width<18||r.Height<8)continue;
+                if(r.Width<18||r.Height<1)continue;
                 var local=new Rectangle(r.Left-area.Left,r.Top-area.Top,r.Width,r.Height);
                 var loc=new Rectangle(local.Left,walk.At+local.Top,local.Width,local.Height);
-                var clipped=Rectangle.Intersect(loc,new Rectangle(0,0,walk.Width,walk.Height));
-                if(clipped.Width<18||clipped.Height<8)continue;
+                var clipped=walk.Span.InImage(loc,walk.Width);
+                if(clipped.Width<18||clipped.Height<1)continue;
+                // A one-pixel overlap is still a split attachment. A viewport
+                // edge can heal on the next page, but a chosen line cannot.
+                if(data.ClassName!="mmui::ChatTextItemView"&&
+                    (loc.Top<walk.Span.Top&&loc.Bottom>walk.Span.Top||
+                     loc.Bottom>walk.Span.Bottom&&loc.Top<walk.Span.Bottom))
+                    result.Seen.SplitCard=true;
+                if(clipped.Height<8)continue;
                 visible=true;
                 if(data.ClassName=="mmui::ChatTextItemView")continue;
                 if(r.Width<65||r.Height<32||r.Top!=screen.Top||r.Bottom!=screen.Bottom||
@@ -127,14 +133,14 @@ namespace SuiFu {
                 string text=voice?"":data.Name;
                 bool video=Formats.VideoMessage(cls,text);
                 if(!video&&!voice&&!Formats.Describe(cls,text,out img,out label))continue;
-                var item=result.Seen.Add(loc,img,label);
+                var item=result.Seen.Add(clipped,img,label);
                 if(item==null||tried.Contains(item))continue;
                 if(voice){item.voice=true;item.issue="语音消息无法自动取件，如有音频文件可补入";continue;}
                 if(video){item.video=true;item.issue="未取到视频文件";}
                 if(!video&&!img&&(label==null||!Formats.Accepts(label)))continue;
                 hits.Add(new TargetRow{item=item,element=row,rect=r});
             }
-            if(!visible)unreadable=true;
+            if(visible)walk.MarkReadable();
             return hits.OrderBy(x=>x.rect.Top).ToList();
         }
         void Wheel(){
@@ -175,8 +181,8 @@ namespace SuiFu {
                 Guard();walk.Visit();
                 info("已回看 "+walk.Pages+" 屏　·　取到 "+result.Files.Count+" 份　·　Esc 停止取件");
                 if(walk.Done){
-                    if(result.Seen.Unresolved!=0)throw new InvalidOperationException("有消息卡片未能完整核对，请检查长图边缘或重新框选。");
-                    if(unreadable)throw new InvalidOperationException("部分画面没有可读取的微信控件，请检查附件是否齐全。");
+                    if(result.Seen.Unresolved!=0)throw new InvalidOperationException("有消息卡片未能完整核对，请检查长图的起点和终点。");
+                    if(!walk.AllReadable)throw new InvalidOperationException("部分画面没有可读取的微信控件，请检查附件是否齐全。");
                     result.CheckedAll=true;return;
                 }
                 Wheel();

@@ -18,4 +18,8 @@ def make():
  scripts=codewrap(short(d+'tesseract.min.js'))+codewrap(read('fflate/umd/index.js'))+codewrap('const embedded='+json.dumps(assets,ensure_ascii=False)+';\n'+P('find.js').read_text())+codewrap(P('context.js').read_text())+codewrap(P('margin.js').read_text())+codewrap(P('receive.js').read_text())+codewrap(P('native.js').read_text())+codewrap(P('selection.js').read_text())+codewrap(P('app.js').read_text())
  out=P('base.html').read_text().replace('@@SCRIPTS@@',scripts).replace('@@NOTICE@@',html.escape(notice))
  P('../build/app.html').write_text(out)
+ demo=P('line-demo.html').read_text()
+ selected={name:assets['sample'][name] for name in ['含清单订单.png','旧方案-A.png','导轨座-B.png','验收要求.pdf','用料清单.csv']}
+ demo=demo.replace('@@MATERIAL@@',json.dumps(selected,ensure_ascii=False)).replace('@@LICENSE@@',html.escape(read('fflate/LICENSE')))
+ P('../build/line-demo.html').write_text(demo.replace('@@FFLATE@@',read('fflate/umd/index.js').replace('</script','<\\/script')))
 if __name__=='__main__': make()

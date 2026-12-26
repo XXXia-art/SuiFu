@@ -47,6 +47,10 @@ namespace SuiFu {
         public void Seal(){Require(!Ready&&part==null&&files.Count>0&&files.Count==declared);Ready=true;}
         // Auto-copy is a one-shot convenience, restricted to the precise set
         // of files returned by the requested capture. Folder matches require review.
+        public bool MatchesSingleChat(Asset captured){
+            return Ready&&Count==1&&captured!=null&&files[0].Name=="01_聊天记录.png"&&
+                files[0].Bytes.SequenceEqual(captured.Bytes);
+        }
         public bool MatchesCapture(List<Asset> attachments){
             if(!Ready||attachments==null||attachments.Count==0||attachments.Count+1!=Count)return false;
             var todo=new List<Asset>(attachments);

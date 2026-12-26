@@ -18,7 +18,7 @@ namespace SuiFu {
         public int Top;
         public readonly Ledger Seen=new Ledger();
         public int SelectionCount;
-        public bool CheckedAll;
+        public bool CheckedAll,LineMode;
         public uint ClipboardEnd;
         public void Link(Asset file,Rectangle row){
             List<Rectangle> hits;

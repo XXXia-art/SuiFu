@@ -57,7 +57,7 @@ namespace SuiFu {
         public event Action<bool> End;
         readonly Label info;
         readonly Button done,cancel;
-        public Meter(Rectangle region,Rectangle monitor){
+        public Meter(Rectangle region,Rectangle monitor,bool lineMode=false){
             AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.None;
             StartPosition=FormStartPosition.Manual;ShowInTaskbar=false;TopMost=true;
             BackColor=Win.Ink;ForeColor=Color.White;Font=Win.Ui(14);
@@ -78,7 +78,7 @@ namespace SuiFu {
             int x=Math.Min(area.Right-width,Math.Max(area.Left,region.Left+(region.Width-width)/2));
             int y=area.Bottom<region.Top?area.Bottom-height:Math.Min(area.Bottom-height,Math.Max(area.Top,region.Top));
             Bounds=new Rectangle(x,y,width,height);
-            done=ActionButton("完成 F8",Win.Teal);cancel=ActionButton("取消 Esc",Color.FromArgb(62,80,87));
+            done=ActionButton(lineMode?"重选起点":"完成 F8",Win.Teal);cancel=ActionButton("取消 Esc",Color.FromArgb(62,80,87));
             int bw=slim?Math.Min(100,(width-18)/2):88;
             done.SetBounds(width-2*bw-12,height-38,bw,32);cancel.SetBounds(width-bw-6,height-38,bw,32);
             done.Click+=(s,e)=>End(true);cancel.Click+=(s,e)=>End(false);

@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly:AssemblyTitle("随附")]
 [assembly:AssemblyDescription("随附 · 滚动截图与聊天附件核对")]
 [assembly:AssemblyProduct("SuiFu")]
-[assembly:AssemblyVersion("0.5.0.0")]
-[assembly:AssemblyFileVersion("0.5.0.0")]
+[assembly:AssemblyVersion("0.6.0.0")]
+[assembly:AssemblyFileVersion("0.6.0.0")]
 
 namespace SuiFu {
     static class Program {
@@ -34,12 +34,13 @@ namespace SuiFu {
         readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=1300000,RecursionLimit=10};
         readonly Packet packet=new Packet();
         readonly WebView2 web;
-        bool enabled,active,registered,bulkRegistered,optIn,disposed,transferring,armedSelection;
+        bool enabled,active,registered,bulkRegistered,lineRegistered,optIn,disposed,transferring,armedSelection;
         string batch,armedBatch;
         List<Asset> armedFiles;
+        Asset armedChat;
         uint armedSeq;
         readonly Timer expiry=new Timer{Interval=120000};
-        void Disarm(){expiry.Stop();armedBatch=null;armedFiles=null;armedSelection=false;}
+        void Disarm(){expiry.Stop();armedBatch=null;armedFiles=null;armedChat=null;armedSelection=false;}
         List<Asset> inbound;
         string[] copies;
         CaptureSession session;
@@ -58,6 +59,7 @@ namespace SuiFu {
                 disposed=true;Disarm();expiry.Dispose();if(session!=null)session.Handle(false);
                 if(registered)Win.UnregisterHotKey(Handle,409);
                 if(bulkRegistered)Win.UnregisterHotKey(Handle,413);
+                if(lineRegistered)Win.UnregisterHotKey(Handle,414);
                 packet.Clear();inbound=null;
             };
         }
@@ -99,6 +101,7 @@ namespace SuiFu {
                 };
                 registered=Win.RegisterHotKey(Handle,409,0x4003,(uint)Keys.X);
                 bulkRegistered=Win.RegisterHotKey(Handle,413,0x4003,(uint)Keys.B);
+                lineRegistered=Win.RegisterHotKey(Handle,414,0x4003,(uint)Keys.L);
                 c.Navigate(Page);
             }catch(Exception ex){
                 if(disposed)return;
@@ -111,7 +114,7 @@ namespace SuiFu {
         }
         void Receive(Dictionary<string,object> d){
             string cmd=(string)d["cmd"];
-            if(cmd=="hello"){enabled=true;Send(new {type="hello",hot=registered,bulkHot=bulkRegistered});return;}
+            if(cmd=="hello"){enabled=true;Send(new {type="hello",hot=registered,bulkHot=bulkRegistered,lineHot=lineRegistered});return;}
             if(cmd=="outbox"){
                 BeginInvoke((Action)(()=>{
                     try{
@@ -141,8 +144,8 @@ namespace SuiFu {
                 }
                 return;
             }
-            if(cmd=="capture"||cmd=="captureSelection"){
-                if(enabled&&!active&&!transferring)BeginInvoke((Action)(()=>CaptureNow(cmd=="captureSelection")));return;
+            if(cmd=="capture"||cmd=="captureSelection"||cmd=="captureLines"){
+                if(enabled&&!active&&!transferring)BeginInvoke((Action)(()=>CaptureNow(cmd=="captureSelection",cmd=="captureLines")));return;
             }
             if(cmd=="received"){
                 if((string)d["id"]==batch){batch=null;inbound=null;}return;
@@ -160,7 +163,7 @@ namespace SuiFu {
             if(cmd=="autoCopy"&&packet.Ready&&!active&&!transferring){
                 string id=(string)d["id"];
                 if(id==null||id!=armedBatch||(!optIn&&!armedSelection)){Send(new {type="autoResult",key,ok=false,message="自动复制已失效，请核对后点「全部复制」。"});return;}
-                bool valid=packet.MatchesCapture(armedFiles);
+                bool valid=armedChat!=null?packet.MatchesSingleChat(armedChat):packet.MatchesCapture(armedFiles);
                 var expected=armedSeq;
                 Disarm();
                 if(!valid){Send(new {type="autoResult",key,ok=false,message="材料已变更，请核对后点「全部复制」。"});return;}
@@ -191,7 +194,8 @@ namespace SuiFu {
                     bool same=Clipboard.GetFileDropList().Cast<string>().SequenceEqual(copies,StringComparer.OrdinalIgnoreCase);
                     if(cmd=="autoCopy"){
                         Send(new {type="autoResult",key,ok=same,message=same?
-                            "已复制长图和 "+(copies.Length-1)+" 份附件。到 AI 输入框按 Ctrl + V，检查 "+copies.Length+" 份文件后发送。":
+                            (copies.Length==1?"已复制选中段落的长图。没有识别到附件，请核对后在 AI 输入框按 Ctrl + V。":
+                            "已复制长图和 "+(copies.Length-1)+" 份附件。到 AI 输入框按 Ctrl + V，检查 "+copies.Length+" 份文件后发送。"):
                             "剪贴板未能验证，请改用「按住拖出」。"});return;
                     }
                     Send(new {type=same?"copied":"tip",key,message=same?"已将 "+copies.Length+" 份文件复制到剪贴板。到 GPT 按 Ctrl + V，核对数量后发送。若遗漏，请用拖出。":"剪贴板未能验证，请改用拖出。"});
@@ -211,14 +215,14 @@ namespace SuiFu {
         protected override void WndProc(ref Message m){
             if(m.Msg==0x312){
                 int code=m.WParam.ToInt32();
-                if((code==409||code==413)&&enabled&&!active&&!transferring)
-                    BeginInvoke((Action)(()=>CaptureNow(code==413)));
+                if((code==409||code==413||code==414)&&enabled&&!active&&!transferring)
+                    BeginInvoke((Action)(()=>CaptureNow(code==413,code==414)));
                 else if(code!=409&&session!=null)session.HotKey(code);
                 return;
             }
             base.WndProc(ref m);
         }
-        async void CaptureNow(bool includeFiles){
+        async void CaptureNow(bool includeFiles,bool lineMode){
             if(disposed||active||transferring||!enabled)return;
             active=true;Disarm();
             bool requested=optIn&&!includeFiles;
@@ -236,20 +240,35 @@ namespace SuiFu {
                 if(disposed)return;
                 try{Win.DwmFlush();}catch{}
                 Rectangle area;
-                using(var screen=Win.Grab(monitor))
-                using(var select=new SelectOverlay(monitor,screen,selection==null?null:selection.Preview)){
-                    select.Shown+=(s,e)=>select.Activate();
-                    if(select.ShowDialog()!=DialogResult.OK)return;
-                    area=select.Chosen;
+                IntPtr chatWindow=IntPtr.Zero;
+                if(lineMode){
+                    chatWindow=Win.GetForegroundWindow();
+                    Win.Rect bounds;
+                    if(!WeChatMenu.IsWeChat(chatWindow)||!Win.GetWindowRect(chatWindow,out bounds))
+                        throw new InvalidOperationException("请先打开 Windows 微信的聊天，鼠标移到消息区，按 Ctrl + Alt + L。");
+                    var rect=Rectangle.FromLTRB(bounds.left,bounds.top,bounds.right,bounds.bottom);
+                    if(!rect.Contains(Cursor.Position))monitor=Screen.FromHandle(chatWindow).Bounds;
+                    area=await ChatPane.Locate(chatWindow,rect,monitor,Cursor.Position);
+                    if(disposed)return;
+                    if(!Win.GetWindowRect(chatWindow,out bounds)||
+                       rect!=Rectangle.FromLTRB(bounds.left,bounds.top,bounds.right,bounds.bottom))
+                        throw new InvalidOperationException("微信窗口已移动，请停稳后再次按 Ctrl + Alt + L。");
+                }else{
+                    using(var screen=Win.Grab(monitor))
+                    using(var select=new SelectOverlay(monitor,screen,selection==null?null:selection.Preview)){
+                        select.Shown+=(s,e)=>select.Activate();
+                        if(select.ShowDialog()!=DialogResult.OK)return;
+                        area=select.Chosen;
+                    }
+                    await Task.Delay(170);
+                    if(disposed)return;
+                    try{Win.DwmFlush();}catch{}
                 }
-                await Task.Delay(170);
-                if(disposed)return;
-                try{Win.DwmFlush();}catch{}
-                using(session=new CaptureSession(this,area,monitor,requested,selection)){
+                using(session=new CaptureSession(this,area,monitor,requested,selection,chatWindow)){
                     result=await session.Run();
                 }
             }catch(InvalidOperationException ex){error=ex.Message;}
-            catch(Exception){error="截取未完成，请在可见的聊天区重新框选。";}
+            catch(Exception){error=lineMode?"无法定位横线，请将微信聊天保持在前台后重试。":"截取未完成，请在可见的聊天区重新框选。";}
             finally{
                 session=null;active=false;
                 if(!disposed){
@@ -261,13 +280,14 @@ namespace SuiFu {
                         bool bulk=selection!=null&&result.SelectionCount>0;
                         bool precise=bulk?result.SelectionCount==inbound.Count-1:
                             requested&&result.Seen.Reliable&&inbound.Skip(1).All(f=>result.Rows.ContainsKey(f));
-                        bool autoCopy=precise&&result.CheckedAll&&!result.Warning&&inbound.Count>1&&inbound.Skip(1).All(f=>f.Name.Length<=135);
-                        if(autoCopy){armedSelection=bulk;armedBatch=batch;armedFiles=inbound.Skip(1).ToList();armedSeq=result.ClipboardEnd;expiry.Start();}
+                        bool single=lineMode&&requested&&inbound.Count==1&&result.Seen.Rows.Count==0&&!result.Seen.Overflow&&result.Seen.Unresolved==0;
+                        bool autoCopy=result.CheckedAll&&!result.Warning&&(single||precise&&inbound.Count>1&&inbound.Skip(1).All(f=>f.Name.Length<=135));
+                        if(autoCopy){armedChat=single?inbound[0]:null;armedSelection=bulk;armedBatch=batch;armedFiles=inbound.Skip(1).ToList();armedSeq=result.ClipboardEnd;expiry.Start();}
                         var reports=result.Seen.Rows.OrderBy(row=>row.bounds.Y).Select(row=>new {
                             row.name,row.image,row.voice,row.video,row.issue,row.method,idx=row.asset==null?-1:inbound.IndexOf(row.asset),
                             box=new[]{row.bounds.X,row.bounds.Y,row.bounds.Width,row.bounds.Height}
                         }).ToArray();
-                        Send(new {type="shot",id=batch,autoCopy,reports,selectionCount=result.SelectionCount,checkedAll=result.CheckedAll,items=inbound.Select(f=>f.Name).ToArray(),
+                        Send(new {type="shot",id=batch,autoCopy,reports,lineMode=result.LineMode,selectionCount=result.SelectionCount,checkedAll=result.CheckedAll,items=inbound.Select(f=>f.Name).ToArray(),
                             anchors=inbound.Select(f=>result.Anchors(f)).ToArray(),
                             notice=result.Notice,warning=result.Warning,height=result.Height,width=result.Width,frames=result.Frames});
                     }

@@ -40,7 +40,8 @@ function copiedReceipt(msg){
   if(pickedSummary()){
    const unlocated=unplacedPicks().length
    status('已合并 1 张聊天长图和 '+orderedFiles().length+' 份多选附件。'+(unlocated?'有 '+unlocated+' 份暂未定位，已一并带上。':'请在 AI 输入框核对数量。'),!!unlocated)
-  }else status('微信取件完成。'+(prepared?.marked?'长图右侧编号对应同号附件。':'长图保留了原有缩略图和文件卡片。'))
+  }else if(allSelected().length===1)status('已复制一张聊天长图。未识别到附件，请检查是否需要补入原件。')
+  else status('微信取件完成。'+(prepared?.marked?'长图右侧编号对应同号附件。':'长图保留了原有缩略图和文件卡片。'))
   tip('已放到剪贴板。请在 AI 输入框核对附件数量，照片和文档都可点开检查。')
  }else tip(msg.message)
 }
@@ -49,6 +50,9 @@ function maybeCopy(){
  const turn=armed
  const list=orderedFiles()
  if(turn.total>0)return requestBatchCopy(turn,list)
+ if(turn.lines&&turn.clean&&$('auto').checked&&seq===turn.seq&&
+    !note&&!skipped&&!findings.length&&!turn.rows.length&&!turn.files.length&&!pool.length&&
+    !list.length&&allSelected().length===1&&allSelected()[0].file===turn.shot)return sendAutomatic(turn)
  if(!$('auto').checked||!turn.clean||seq!==turn.seq||note||skipped||findings.some(l=>!list.some(f=>norm(f.file.name)===norm(l.text)))||
    !turn.rows.length||!turn.rows.every(r=>r.file&&!r.issue&&covered(r)?.file===r.file)||
    list.length!==turn.files.length||

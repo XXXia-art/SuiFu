@@ -7,6 +7,11 @@ using System.IO;
 using System.Text;
 namespace SuiFu {
     internal static class Win {
+        public static DateTime UtcNow{get{return DateTime.UtcNow;}}
+        public static void StartWorker(System.Threading.Thread worker){
+            worker.SetApartmentState(System.Threading.ApartmentState.STA);
+            worker.Start();
+        }
         [DllImport("user32.dll")]internal static extern bool RegisterHotKey(IntPtr hwnd,int id,uint modifiers,uint key);
         [DllImport("user32.dll")]internal static extern bool UnregisterHotKey(IntPtr hwnd,int id);
         [DllImport("user32.dll")]internal static extern IntPtr WindowFromPoint(Point pt);
@@ -47,13 +52,25 @@ namespace SuiFu {
                 return new Frame(b.Width,b.Height,data);
             }
         }
-        public static byte[] Png(Stitch image, int[] output){
-            using(var b=new Bitmap(image.Width,image.Height,PixelFormat.Format32bppRgb)){
-                BitmapData bd=b.LockBits(new Rectangle(Point.Empty,b.Size),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
-                try{
-                    if(bd.Stride==b.Width*4)Marshal.Copy(output,0,bd.Scan0,output.Length);
-                    else for(int y=0;y<b.Height;y++)Marshal.Copy(output,y*b.Width,IntPtr.Add(bd.Scan0,y*bd.Stride),b.Width);
-                }finally{b.UnlockBits(bd);}
+        [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,uint msg,IntPtr arg,IntPtr pos);
+        public static bool Scroll(IntPtr window,IntPtr child,Point point,int delta){
+            if(GetForegroundWindow()!=window||child==IntPtr.Zero||!IsWindow(child)||
+                GetAncestor(child,2)!=window||Pid(child)!=Pid(window))return false;
+            var coord=new IntPtr((point.X&65535)|((point.Y&65535)<<16));
+            return PostMessage(child,0x20a,new IntPtr(delta<<16),coord);
+        }
+        public static void Fill(Bitmap b,int[] pixels){
+            if(pixels.Length!=checked(b.Width*b.Height))throw new ArgumentException("图像尺寸不符");
+            var bits=b.LockBits(new Rectangle(Point.Empty,b.Size),ImageLockMode.WriteOnly,PixelFormat.Format32bppRgb);
+            try{
+                if(bits.Stride==b.Width*4)Marshal.Copy(pixels,0,bits.Scan0,pixels.Length);
+                else for(int y=0;y<b.Height;y++)Marshal.Copy(pixels,y*b.Width,IntPtr.Add(bits.Scan0,y*bits.Stride),b.Width);
+            }finally{b.UnlockBits(bits);}
+        }
+        public static byte[] Png(int width,int height,int[] output){
+            if(output.Length!=checked(width*height))throw new ArgumentException("长图尺寸不符");
+            using(var b=new Bitmap(width,height,PixelFormat.Format32bppRgb)){
+                Fill(b,output);
                 using(var m=new MemoryStream()){b.Save(m,ImageFormat.Png);return m.ToArray();}
             }
         }

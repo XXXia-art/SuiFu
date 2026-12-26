@@ -32,9 +32,9 @@ def bridge(path):
  window.chrome.webview={
    addEventListener:(ev,f)=>{receiver=f},
    postMessage:m=>{
-    if(m.cmd==="hello")queueMicrotask(()=>sendToPage({type:'hello',hot:true,bulkHot:true}))
+    if(m.cmd==="hello")queueMicrotask(()=>sendToPage({type:'hello',hot:true,bulkHot:true,lineHot:true}))
     if(m.cmd==="option")window.opts.push(m.on)
-    if(m.cmd==="capture"||m.cmd==="captureSelection"){window.requests.push(m.cmd);sendToPage({type:'starting'})}
+    if(m.cmd==="capture"||m.cmd==="captureSelection"||m.cmd==="captureLines"){window.requests.push(m.cmd);sendToPage({type:'starting'})}
     if(m.cmd==='appendSelection')window.appendRequest=m.request
     if(m.cmd==="invalidate"){sentFiles=[];window.stage=null}
     if(m.cmd==="begin"){sentFiles=[];window.stage=m}

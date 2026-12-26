@@ -18,11 +18,25 @@ namespace SuiFu {
         public int Direction{get;private set;}
         public bool Done{get{return TopSeen&&EndSeen;}}
         public int Pages{get;private set;}
-        public Walk(Stitch frozen,int[] bitmap){
+        // Verify movement against the complete frozen viewport, but only
+        // collect rows that are fully inside the two chosen boundaries.
+        public readonly ChatRange Span;
+        readonly bool[] readable;
+        // The first or final viewport may show only an empty separator or
+        // touch a boundary with zero rows. Another page can cover that strip.
+        public void MarkReadable(){
+            int low=Math.Max(0,At-Span.Top),high=Math.Min(Span.Height,At+view-Span.Top);
+            for(int y=low;y<high;y++)readable[y]=true;
+        }
+        public bool AllReadable {get{return readable.All(x=>x);}}
+        public Walk(Stitch frozen,int[] bitmap):this(frozen,bitmap,new ChatRange(0,frozen.Height)){}
+        public Walk(Stitch frozen,int[] bitmap,ChatRange span){
+            if(span.Height<=0||span.Bottom>frozen.Height)throw new ArgumentException("选段已失效");
+            Span=span;readable=new bool[span.Height];
             w=frozen.Width;h=frozen.Height;view=frozen.Last.Height;
             if(bitmap.Length!=w*h)throw new ArgumentException("invalid source");
             pixels=bitmap;At=frozen.ViewTop;previous=frozen.Last;
-            Direction=At<=Bottom/2?-1:1;
+            Direction=At*2+view<=Span.Top+Span.Bottom?-1:1;
         }
         public bool SamePixels(Frame frame,int top,Rectangle area){
             if(frame.Width!=w||frame.Height!=view)return false;
@@ -42,7 +56,7 @@ namespace SuiFu {
             return SamePixels(frame,At,new Rectangle(0,0,w,view));
         }
         public void Visit(){
-            TopSeen|=At<=0;EndSeen|=At>=Bottom;Pages++;
+            TopSeen|=At<=Span.Top;EndSeen|=At+view>=Span.Bottom;Pages++;
             if(TopSeen)Direction=1;
             if(EndSeen)Direction=-1;
         }
@@ -64,7 +78,7 @@ namespace SuiFu {
             }
             return loss/(double)Math.Max(1,n);
         }
-        public bool Within(Rectangle b){return b.Left>=0&&b.Right<=w&&b.Top+At>=0&&b.Bottom+At<=h&&b.Width>=20&&b.Height>=18;}
+        public bool Within(Rectangle b){return b.Left>=0&&b.Right<=w&&b.Top+At>=Span.Top&&b.Bottom+At<=Span.Bottom&&b.Width>=20&&b.Height>=18;}
         public bool Move(Frame next){
             if(Done||next.Width!=w||next.Height!=view||Check(next))return false;
             var align=Stitch.Match(previous,next);
@@ -106,7 +120,7 @@ namespace SuiFu {
     }
     internal sealed class Ledger {
         public readonly List<AttachmentRow> Rows=new List<AttachmentRow>();
-        public bool Overflow;
+        public bool Overflow,SplitCard;
         // A clipped row may reappear in full on the next view. Do not invoke a
         // menu on the strip, or pull a file whose card extends outside the shot.
         readonly List<Rectangle> strips=new List<Rectangle>();
@@ -116,7 +130,7 @@ namespace SuiFu {
             strips.Add(visible);
         }
         public int Unresolved {
-            get{return strips.Count(b=>!Rows.Any(r=>{
+            get{return (SplitCard?1:0)+strips.Count(b=>!Rows.Any(r=>{
                 var covered=r.bounds;
                 covered.Inflate(6,6);
                 return covered.Contains(b);

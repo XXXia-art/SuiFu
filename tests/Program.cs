@@ -42,6 +42,7 @@ static class Check {
  }
  public static int Main(string[] args) {
   if(args.Length>0 && args[0]=="--replay")return Replay.Run(args);
+  if(args.Length>0&&args[0]=="--lines"){LineTests.Run();return 0;}
   if(args.Length>0&&args[0]=="--selection"){SelectionTests.Run();return 0;}
   if(args.Length>0&&args[0]=="--provider")return ProviderTest.Run();
   PacketTests.Test();
