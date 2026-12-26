@@ -2,7 +2,7 @@ import os,sys,zipfile,hashlib,shutil
 from pathlib import Path as P
 os.chdir(P(__file__).resolve().parents[1])
 out=P(os.environ.get('OUTPUT_DIR','deliver'));out.mkdir(parents=True,exist_ok=True)
-prefix='SuiFu-0.4'
+prefix='SuiFu-0.5'
 def pack(name,files):
  zpath=out/name
  with zipfile.ZipFile(zpath,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
@@ -22,11 +22,12 @@ bins={p.name:p for p in P('build/bin').iterdir() if p.suffix in ('.dll','.exe')}
 docs.update({'许可/'+p.name:p for p in P('build/bin').glob('*.txt')})
 bins.update(docs)
 bins.update({'本地收件测试.html':'build/receive.html','离线网页版.html':'build/app.html'})
-for n in ['导轨座-B.png','旧方案-A.png','验收要求.pdf','其他项目.pdf']:bins['练习原件/'+n]=P('web/media')/n
+for n in ['导轨座-B.png','旧方案-A.png','验收要求.pdf','用料清单.csv']:bins['练习原件/'+n]=P('web/media')/n
+bins['练习聊天长图.png']=P('web/media/含清单订单.png')
 main=pack(prefix+'-Windows-x64.zip',bins)
 src=docs.copy()
-for n in ['source/*.cs','source/app.manifest','web/*.js','web/*.json','web/base.html','web/build.py','web/media/*','tests/*.py','tests/*.cs','tests/*.csproj','tests/订单记录.png','README.md','build_sdk.py','build/guide.txt','build/logo.ico','build/*.csproj','build/icon.py','build/vectors.py','build/package.py','build/checkdrop.py']:
+for n in ['.gitignore','.gitattributes','docs/*.png','source/*.cs','source/app.manifest','web/*.js','web/*.json','web/base.html','web/build.py','web/media/*','tests/*.py','tests/*.cs','tests/*.csproj','tests/订单记录.png','README.md','build_sdk.py','build/guide.txt','build/logo.ico','build/*.csproj','build/icon.py','build/vectors.py','build/package.py','build/checkdrop.py']:
  for q in P('.').glob(n):src[q.as_posix()]=q
 repo=pack(prefix+'-Source.zip',src)
-for f,n in [('mixed-preview.png','Preview.png'),('app.html','Offline.html'),('mixed.png','Example.png'),('mixed.zip','Example.zip'),('receive.html','Receive.html')]:
+for f,n in [('bulkPreview.png','Preview.png'),('app.html','Offline.html'),('bulkExample.png','Example.png'),('bulkExample.zip','Example.zip'),('receive.html','Receive.html')]:
  shutil.copyfile('build/'+f,out/(prefix+'-'+n))

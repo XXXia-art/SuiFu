@@ -17,6 +17,7 @@ namespace SuiFu {
         public readonly Dictionary<Asset,List<Rectangle>> Rows=new Dictionary<Asset,List<Rectangle>>();
         public int Top;
         public readonly Ledger Seen=new Ledger();
+        public int SelectionCount;
         public bool CheckedAll;
         public uint ClipboardEnd;
         public void Link(Asset file,Rectangle row){

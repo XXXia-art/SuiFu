@@ -46,8 +46,8 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:61vh;ov
 #nativeTools{margin-bottom:15px;display:flex;align-items:center;justify-content:space-between;gap:9px;flex-wrap:wrap}
 #nativeTools label{cursor:pointer;color:#374d5b;display:flex;gap:7px;font-size:13px;align-items:center}
 #auto{margin:0;accent-color:#146653;width:16px;height:16px}
-#capture{display:inline-flex;gap:12px;align-items:center}
-#captureKeys{color:#eef7f5;font:500 12px/1.2 system-ui;letter-spacing:.15px;border:1px solid #ffffff62;border-radius:5px;padding:4px 6px}
+#capture,#captureSelection{display:inline-flex;gap:8px;align-items:center}
+#selectionKeys,#captureKeys{color:#eef7f5;font:500 12px/1.2 system-ui;letter-spacing:.15px;border:1px solid #ffffff62;border-radius:5px;padding:4px 6px}
 #captureNote{white-space:pre-wrap}
 #fileDrag{cursor:grab;user-select:none;-webkit-user-drag:none}
 .desk #empty strong{display:block;color:#263e4b;font-size:19px;margin:16px auto 3px}
@@ -120,13 +120,21 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:61vh;ov
 .desk #nativeTools label{color:#12544a}
 #readyHelp{font-size:13px}
 @media(max-width:540px){.issueRow{padding:6px;flex-wrap:wrap}.issueRow small{font-size:11px}}
+#captureKeys{color:#48616c;border-color:#d6dfe3}
+#batchSummary{margin:8px 0 4px}
+#pasteFiles:enabled{color:#095c4f;border-color:#a1cebf;background:#f0faf7;font-weight:600}
+.desk #captureSteps{color:#226457;font-weight:550}
+.desk nav select{max-width:192px}
+.desk #captureSelection{padding:10px 14px}
+@media(max-width:1100px){.desk nav select{max-width:150px}.desk #captureKeys{display:none}.desk nav{gap:6px}}
+@media(max-width:600px){.desk nav{width:100%;justify-content:flex-start}.desk #selectionKeys{display:none}.desk #captureSelection,.desk #capture{padding:8px 10px}.desk #nativeTools{gap:5px}.desk #captureSteps{font-size:12px}}
 </style></head>
 <body>
 <header><div class="shell"><div class="brand flex"><svg width="35" height="35" viewBox="0 0 36 36" fill="none"><rect width="36" height="36" rx="10" fill="#126353"/><path d="M10 10.5h9M10 16h5M10 21.5h3M19 23l6.5-6.5a2.1 2.1 0 0 0-3-3l-7.4 7.4a4.2 4.2 0 0 0 6 6L29 19" stroke="white" stroke-width="2.2" stroke-linecap="round"/></svg>随附<small>聊天与附件</small></div><span class="local">本地处理，不上传文件</span></div></header>
 <main class="shell">
 <div class="tools"><div><div id="mode" class="mode">虚构订单　/　导轨座</div><h1>一次带上长截图和附件</h1></div>
-<nav><select id="cases" aria-label="测试情形"><option value="all">示例 · 图纸和 PDF</option><option value="revision">示例 · 中途换图纸</option><option value="mixed">示例 · 图纸、PDF 和用料清单</option><option value="long">示例 · 多屏与两版图纸</option><option value="image">示例 · 只有图纸</option><option value="file">示例 · 只有 PDF</option><option value="none">示例 · 纯文字</option><option value="dup">示例 · 同名 PDF</option><option value="missing">示例 · 缺少 PDF</option><option value="own">自己的材料</option></select><button id="clear">清空</button><button id="own" class="primary">试自己的截图</button><button id="capture" class="primary" hidden>框选聊天<span id="captureKeys">Ctrl + Alt + X</span></button></nav></div>
-<div id="nativeTools" hidden><span id="captureSteps">框选后滚动聊天，按 F8 完成。取件时请暂时不要操作微信。</span><label><input id="auto" type="checkbox" checked>回看微信取件并复制整批（实验，会覆盖剪贴板）</label></div>
+<nav><select id="cases" aria-label="测试情形"><option value="all">示例 · 图纸和 PDF</option><option value="revision">示例 · 中途换图纸</option><option value="mixed">示例 · 图纸、PDF 和用料清单</option><option value="long">示例 · 多屏与两版图纸</option><option value="image">示例 · 只有图纸</option><option value="file">示例 · 只有 PDF</option><option value="none">示例 · 纯文字</option><option value="dup">示例 · 同名 PDF</option><option value="missing">示例 · 缺少 PDF</option><option value="own">自己的材料</option></select><button id="clear">清空</button><button id="own" class="primary">试自己的截图</button><button id="capture" hidden>框选聊天<span id="captureKeys">Ctrl + Alt + X</span></button><button id="captureSelection" class="primary" title="先在微信多选复制附件，再按这里。F8 完成并合并复制。" hidden>带附件截图<span id="selectionKeys">Ctrl + Alt + B</span></button></nav></div>
+<div id="nativeTools" hidden><span id="captureSteps">微信多选复制附件　→　带附件截图　→　F8 合并复制　→　在 AI 中粘贴</span><label><input id="auto" type="checkbox" checked>「框选聊天」自动回看取件（实验，会覆盖剪贴板）</label></div>
 <p class="fill" id="captureNote" role="status" hidden></p>
 <div class="grid">
 <section id="left" class="panel"><div class="head"><h2>聊天长图</h2><div class="flex"><button id="pickShot">选择截图</button><button id="viewOutput" disabled>预览导出图</button></div></div>
@@ -135,15 +143,15 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:61vh;ov
 <p class="note" id="imageInfo">长图保留消息里的缩略图和文件卡片。</p>
 </section>
 <div>
-<section class="panel" id="right"><div class="head"><h2>对应的附件</h2><div class="flex"><button id="folder">选文件夹</button><button id="pickFiles">选文件</button></div></div>
+<section class="panel" id="right"><div class="head"><h2>对应的附件</h2><div class="flex"><button id="pasteFiles" hidden disabled>粘贴附件</button><button id="folder">选文件夹</button><button id="pickFiles">选文件</button></div></div>
 <div id="bar" class="wait" hidden></div><div class="pad">
 <p class="fill" id="status" aria-live="polite">准备示例中…</p>
-<div id="checks" hidden></div><div id="selected"></div>
+<div id="batchSummary" class="coverage" role="status" hidden></div><div id="checks" hidden></div><div id="selected"></div>
 <details id="extra" hidden><summary id="extraLabel"></summary><div id="other"></div></details>
 <div class="row"><span class="sub" id="pool"></span><button class="ghost" id="clearFiles">移除全部候选</button></div>
 </div>
 <div class="foot">
-<label class="markOption"><input id="numbered" type="checkbox" checked>在长图右侧标注附件编号和文件名</label>
+<label class="markOption"><input id="numbered" type="checkbox" checked>在长图旁标注附件编号和文件名</label>
 <p id="marginNote" role="status"></p>
 <div class="row"><b id="count">已选 0 个文件</b><small id="size"></small></div>
 <div class="buttons" id="nativeButtons" hidden><button class="primary" id="fileCopy" disabled>全部复制</button><button id="fileDrag" title="按住鼠标左键，拖到目标软件" disabled>按住拖出</button><button id="fileOpen" disabled>打开文件夹</button></div><div class="buttons" id="webButtons"><button class="primary" id="saveDir" disabled>导出到新文件夹</button><button id="saveZip" disabled>下载 ZIP</button></div>
@@ -153,9 +161,10 @@ pre{white-space:pre-wrap;word-break:break-word;font-size:12px;max-height:61vh;ov
 <h2 id="helpTitle">怎么试</h2><p class="sub" id="guide">打开「预览导出图」。文件 01 是完整聊天，右侧的编号与附件文件名一致。切到「中途换图纸」，看看客户最终采用哪一版。</p>
 <p class="sub" id="question">试问 GPT「请分别从聊天、最终版原图、PDF 找出交期、左右孔中心距和允许偏差，标明依据。看不清就说缺哪一份。」</p>
 <details id="solution"><summary>核对示例答案</summary><p>聊天约定 6 月 27 日 17:30。B 版图纸标注 94.25 mm。B 版验收文件要求 ±0.08 mm。</p></details>
-<details><summary>怎么校正位置</summary><p>点附件编号可回到它所在的消息。点「改位置」，再点截图中的对应消息。相同原件出现多次时可点「再标一处」。点击图中任一标志可以修改或移除该处。未匹配的原件可在列表中点「标位置」手动加入。</p><p>带编号的长图是一个 PNG，编号在截图右侧的留白里。原件只加文件名前缀。关闭编号可以导出未经改动的截图。纯文字聊天始终只导出原截图。</p></details>
-<details><summary>匹配方式与限制</summary><p>工具只使用本次素材和选区内取到的文件。它在截图里查找与本地图片相似的缩略图，优先识别红色 PDF 卡片旁的文件名。仅按名称找到的文件仍需检查版本。照片裁剪、暗色界面、压缩、同名文件、文字提及文件名都可能导致漏选或错选。不同名的相似版本也请逐个核对。</p><p><span id="dirGuide">请用桌面版 Edge 或 Chrome。</span>单批至多 30 份附件，图片每张不超过 20 MB，全部附件合计不超过 100 MB。可附带的格式包括 <span id="formatList"></span>。实际可上传和可阅读的格式与数量以接收端为准。截图建议不超过 10 屏。只处理有权分享的文件，包括原图里未裁掉的隐私内容。清空会释放本页的文件引用，不删除已导出内容。</p></details>
-<details id="aboutDesk" hidden><summary>微信取件与本地副本</summary><p>勾选自动取件时，F8 完成截图后会在同一个前台微信窗口回看选区，尝试运行消息菜单里的「复制」或「另存为」。期间不要操作微信，按 Esc 可停止取件并保留长图。微信聊天的滚动位置会变化，复制操作会覆盖剪贴板。程序不会替你发送消息。</p><p>只有已获取的原件与识别记录都能对应、没有待核对项时，才会尝试把长图和原件自动复制到一起。图片副本、未下载、已过期或不可见的消息可能需要手动补入。某些微信版本不开放控件，可能漏识别或无法取件。发送前请对照长图。暂存副本位于 %LOCALAPPDATA%\SuiFu\Working。</p><p>框选时只截取单个显示器、单个窗口内的区域。菜单、弹窗或其他遮挡可能影响效果。截取最长 5 分钟。换客户前先清空页面。复制、拖出或打开文件夹会在 %LOCALAPPDATA%\SuiFu\Outbox 留下本地副本。粘贴完成后，按需要在资源管理器清理。清空页面不删除磁盘文件。</p><button id="outbox">打开副本目录</button></details>
+<details><summary>怎么校正位置</summary><p>点附件编号可回到它所在的消息。点「改位置」，再点截图中的对应消息。相同原件出现多次时可点「再标一处」。点击图中任一标志可以修改或移除该处。未匹配的原件可在列表中点「标位置」手动加入。</p><p>带编号的长图是一个 PNG，已定位的编号在截图右侧，未定位的多选文件列在图尾。原件只加文件名前缀。关闭编号可以导出未经改动的截图。没有勾选附件时只导出原截图。</p></details>
+<details><summary>匹配方式与限制</summary><p>工具只使用本次素材和选区内取到的文件。它在长图里查找相似的缩略图和文件名。多选模式仅识别彩色文件图标附近的文件名，匹配不上也会带上这份附件。仅按名称找到的文件仍需检查版本。照片裁剪、暗色界面、压缩、同名文件、文字提及文件名都可能导致漏选或错选。不同名的相似版本也请逐个核对。</p><p><span id="dirGuide">请用桌面版 Edge 或 Chrome。</span>单批至多 30 份附件，图片每张不超过 20 MB，全部附件合计不超过 100 MB。可附带的格式包括 <span id="formatList"></span>。实际可上传和可阅读的格式与数量以接收端为准。截图建议不超过 10 屏。只处理有权分享的文件，包括原图里未裁掉的隐私内容。清空会释放本页的文件引用，不删除已导出内容。</p></details>
+<details id="helpSelection"><summary>微信多选复制怎么用</summary><p>聊天长图保留文字、缩略图和文件卡片。放入长图后，按 Ctrl + V 添加已复制的原件。多选文件即使暂时没匹配到消息也会勾选，未定位的文件会列在图尾。要更换长图，请点「选择截图」或直接将新图拖到左侧。</p><p>请在发送前核对数量及版本。聊天中没有被微信复制出来的文件不会自动补齐。单独粘贴的位图可能经过压缩，重要图纸请核对分辨率。</p></details>
+<details id="aboutDesk" hidden><summary>微信取件与本地副本</summary><p>使用「带附件截图」时，程序只在框选前读取一次剪贴板文件列表，按 F8 后合并复制，过程中请不要复制其他内容。点「粘贴附件」也能把复制好的文件加到当前长图。提前取消长图标注会跳过这两种模式的消息定位，保留原始长图。不会持续监听剪贴板，也不会导出聊天文字。</p><p>使用「框选聊天」并勾选自动回看时，F8 完成截图后会在同一个前台微信窗口回看选区，尝试运行消息菜单里的「复制」或「另存为」。期间不要操作微信，按 Esc 可停止取件并保留长图。微信聊天的滚动位置会变化，复制操作会覆盖剪贴板。程序不会替你发送消息。</p><p>只有已获取的原件与识别记录都能对应、没有待核对项时，才会尝试把长图和原件自动复制到一起。图片副本、未下载、已过期或不可见的消息可能需要手动补入。某些微信版本不开放控件，可能漏识别或无法取件。发送前请对照长图。暂存副本位于 %LOCALAPPDATA%\SuiFu\Working。</p><p>框选时只截取单个显示器、单个窗口内的区域。菜单、弹窗或其他遮挡可能影响效果。截取最长 5 分钟。换客户前先清空页面。复制、拖出或打开文件夹会在 %LOCALAPPDATA%\SuiFu\Outbox 留下本地副本。粘贴完成后，按需要在资源管理器清理。清空页面不删除磁盘文件。</p><button id="outbox">打开副本目录</button></details>
 </section></div></div>
 <footer><span id="footerInfo">离线原型 · 不连接微信或 GPT，不读取聊天数据库。</span><button id="license">开源组件与许可</button></footer>
 </main>

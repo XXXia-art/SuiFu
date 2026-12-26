@@ -25,16 +25,17 @@ def done(page):
  return res
 def bridge(path):
  return """(() => {
- window.chrome=window.chrome||{}
+ window.chrome=window.chrome||{};window.requests=[]
  window.sentFiles=[];window.checkActions=[];window.opts=[];window.autoActions=[]
  let receiver
  window.sendToPage=data=>receiver({data})
  window.chrome.webview={
    addEventListener:(ev,f)=>{receiver=f},
    postMessage:m=>{
-    if(m.cmd==="hello")queueMicrotask(()=>sendToPage({type:'hello',hot:true}))
+    if(m.cmd==="hello")queueMicrotask(()=>sendToPage({type:'hello',hot:true,bulkHot:true}))
     if(m.cmd==="option")window.opts.push(m.on)
-    if(m.cmd==="capture"){sendToPage({type:'starting'})}
+    if(m.cmd==="capture"||m.cmd==="captureSelection"){window.requests.push(m.cmd);sendToPage({type:'starting'})}
+    if(m.cmd==='appendSelection')window.appendRequest=m.request
     if(m.cmd==="invalidate"){sentFiles=[];window.stage=null}
     if(m.cmd==="begin"){sentFiles=[];window.stage=m}
     if(m.cmd==="item"){if(m.key!==stage.key)throw Error("key mismatch");sentFiles.push({name:m.name,declared:m.size,data:''})}

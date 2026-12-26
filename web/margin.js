@@ -4,17 +4,20 @@ function marginLayout(w,h,items){
  const dots=items.flatMap(f=>f.rows.map((row,k)=>({f,k,row,at:Math.min(h-1,Math.max(0,centerOf(row)))})))
  dots.sort((a,b)=>a.at-b.at||(a.row.x||0)-(b.row.x||0))
  const scale=Math.min(3.5,Math.max(.85,w/710))
- const lane=Math.round(235*scale)
- const header=h>=(dots.length*58+92)*scale&&dots[0].at>=100*scale
+ const lane=dots.length?Math.round(235*scale):0
+ const header=dots.length>0&&h>=(dots.length*58+92)*scale&&dots[0].at>=100*scale
  const top=(header?90:8)*scale, bottom=8*scale
- const gap=Math.max(31*scale,Math.min(72*scale,(h-top-bottom)/dots.length))
- const height=Math.max(h,Math.ceil(top+bottom+gap*dots.length))
+ const gap=Math.max(31*scale,Math.min(72*scale,(h-top-bottom)/Math.max(1,dots.length)))
+ const annotated=Math.max(h,Math.ceil(top+bottom+gap*dots.length))
+ const loose=items.filter(f=>!f.rows.length)
+ const fs=Math.min(scale,Math.max(.67,(w+lane)/480))
+ const height=annotated+(loose.length?Math.ceil((72+loose.length*36)*fs):0)
  // Carry each crowded run backward as well as forward. Lines never cross.
  let next=top+gap/2
  for(const d of dots){d.mid=Math.max(d.at,next);next=d.mid+gap}
- next=height-bottom-gap/2
+ next=annotated-bottom-gap/2
  for(let i=dots.length-1;i>=0;i--){const d=dots[i];d.mid=Math.min(d.mid,next);next=d.mid-gap}
- return {w,h,scale,lane,height,header,gap,dots}
+ return {w,h,scale,lane,height,header,gap,dots,loose,annotated,fs}
 }
 function fitMiddle(ctx,text,limit){
  if(ctx.measureText(text).width<=limit)return text
@@ -67,6 +70,32 @@ function paintMargin(ctx,plan){
  }
  ctx.restore()
 }
+// Unassigned items sit below the original image. No arrow connects an
+// unverified match to a chat message. No separate index is ever exported.
+function paintUnplaced(ctx,plan){
+ const {w,lane,height,annotated,fs,loose}=plan
+ if(!loose.length)return
+ const width=(w+lane)/fs
+ ctx.save()
+ ctx.translate(0,annotated);ctx.scale(fs,fs)
+ ctx.fillStyle='#f4f7f8';ctx.fillRect(0,0,width,(height-annotated)/fs)
+ ctx.fillStyle='#d2dfdf';ctx.fillRect(0,0,width,1.4)
+ ctx.textBaseline='middle'
+ const style=(weight,px)=>weight+' '+px+'px "Microsoft YaHei UI","Noto Sans CJK SC",sans-serif'
+ ctx.fillStyle='#223e47';ctx.font=style(700,17)
+ ctx.fillText(fitMiddle(ctx,'随附文件 · 消息位置未确认',width-36),18,21)
+ ctx.fillStyle='#4c646d';ctx.font=style(400,13)
+ ctx.fillText(fitMiddle(ctx,'以下编号仅用于找文件，请结合上方对话核对。',width-36),18,44)
+ for(let i=0;i<loose.length;i++){
+  const f=loose[i],y=77+i*36
+  ctx.fillStyle='#465f6c';ctx.beginPath();ctx.roundRect(18,y-13,35,26,6);ctx.fill()
+  ctx.textAlign='center';ctx.fillStyle='white';ctx.font=style(650,15)
+  ctx.fillText(f.id,35.5,y)
+  ctx.textAlign='left';ctx.fillStyle='#183341';ctx.font=style(550,15)
+  ctx.fillText(fitMiddle(ctx,f.name.slice(3),width-82),65,y)
+ }
+ ctx.restore()
+}
 async function buildContextFile(items){
  const img=$('shot'),w=img.naturalWidth,h=img.naturalHeight
  const layout=marginLayout(w,h,items)
@@ -75,7 +104,8 @@ async function buildContextFile(items){
  try{
   const ctx=canvas.getContext('2d')
   ctx.drawImage(img,0,0)
-  paintMargin(ctx,layout)
+  if(layout.lane)paintMargin(ctx,layout)
+  paintUnplaced(ctx,layout)
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
   if(!blob||!blob.size||blob.size>20*1024*1024)throw Error('size')
   return new File([blob],'01_聊天记录.png',{type:'image/png'})
@@ -85,7 +115,7 @@ async function buildContextFile(items){
 // Regenerating a sheet invalidates the previous transfer before any async work.
 let prepared=null,pending=0,compositionTimer=0
 function readyOutput(){
- return !!(prepared&&ready&&shot&&!busy&&!saving&&!isCapturing)
+ return !!(prepared&&ready&&shot&&!pendingAdd&&!busy&&!saving&&!isCapturing)
 }
 function allSelected(){return prepared?.files||[]}
 function forgetOutput(){
@@ -105,15 +135,22 @@ function updateOutput(){
   $('marginNote').textContent=''
   exportsUpdate();staging();return
  }
+ const failed=pool.find(m=>isPick(m.file)&&m.error)
+ if(failed){
+  resetArm()
+  if(prepared)forgetOutput()
+  $('marginNote').textContent='多选的「'+failed.file.name+'」无法读取，请移除全部候选并重新粘贴，以免遗漏。'
+  exportsUpdate();staging();return
+ }
  if(old){exportsUpdate();staging();return}
  exportsUpdate();staging()
- const finish=file=>{
-  prepared={key,marked:mark,files:[{file,name:mark?'01_聊天记录.png':'01_聊天记录'+shot.name.slice(shot.name.lastIndexOf('.')).toLowerCase()},...items]}
+ const finish=(file,marked=mark)=>{
+  prepared={key,marked,files:[{file,name:marked?'01_聊天记录.png':'01_聊天记录'+shot.name.slice(shot.name.lastIndexOf('.')).toLowerCase()},...items]}
   $('marginNote').textContent=''
   exportsUpdate();staging()
  }
  if(!mark){finish(shot);return}
- const unmapped=items.find(f=>!f.rows.length)
+ const unmapped=items.find(f=>!f.rows.length&&!isPick(f.file))
  if(unmapped){
   $('marginNote').textContent='「'+unmapped.file.name+'」尚未定位。点「标位置」对应到消息，或关闭长图编号。'
   return
@@ -131,6 +168,11 @@ function updateOutput(){
    if(token===pending)finish(file)
   }catch(e){
    if(token!==pending)return
+   if(items.length&&items.every(f=>isPick(f.file))){
+    finish(shot,false)
+    $('marginNote').textContent='本次无法加编号，已保留原长图和所选文件。'
+    return
+   }
    $('marginNote').textContent=(e.message==='size'?'编号图超过大小限制。':'无法生成编号图。')+'请分段截图，或关闭长图编号以保留原截图。'
   }
  },45)

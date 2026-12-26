@@ -14,8 +14,8 @@ using System.Runtime.InteropServices;
 [assembly:AssemblyTitle("随附")]
 [assembly:AssemblyDescription("随附 · 滚动截图与聊天附件核对")]
 [assembly:AssemblyProduct("SuiFu")]
-[assembly:AssemblyVersion("0.4.0.0")]
-[assembly:AssemblyFileVersion("0.4.0.0")]
+[assembly:AssemblyVersion("0.5.0.0")]
+[assembly:AssemblyFileVersion("0.5.0.0")]
 
 namespace SuiFu {
     static class Program {
@@ -34,12 +34,12 @@ namespace SuiFu {
         readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=1300000,RecursionLimit=10};
         readonly Packet packet=new Packet();
         readonly WebView2 web;
-        bool enabled,active,registered,optIn,disposed,transferring;
+        bool enabled,active,registered,bulkRegistered,optIn,disposed,transferring,armedSelection;
         string batch,armedBatch;
         List<Asset> armedFiles;
         uint armedSeq;
         readonly Timer expiry=new Timer{Interval=120000};
-        void Disarm(){expiry.Stop();armedBatch=null;armedFiles=null;}
+        void Disarm(){expiry.Stop();armedBatch=null;armedFiles=null;armedSelection=false;}
         List<Asset> inbound;
         string[] copies;
         CaptureSession session;
@@ -56,7 +56,9 @@ namespace SuiFu {
             Shown+=async(s,e)=>await Init();
             FormClosing+=(s,e)=>{
                 disposed=true;Disarm();expiry.Dispose();if(session!=null)session.Handle(false);
-                if(registered)Win.UnregisterHotKey(Handle,409);packet.Clear();inbound=null;
+                if(registered)Win.UnregisterHotKey(Handle,409);
+                if(bulkRegistered)Win.UnregisterHotKey(Handle,413);
+                packet.Clear();inbound=null;
             };
         }
         async Task Init(){
@@ -96,6 +98,7 @@ namespace SuiFu {
                     if(!e.IsSuccess&&!disposed)MessageBox.Show("本地页面加载失败，请关闭后重试。","随附");
                 };
                 registered=Win.RegisterHotKey(Handle,409,0x4003,(uint)Keys.X);
+                bulkRegistered=Win.RegisterHotKey(Handle,413,0x4003,(uint)Keys.B);
                 c.Navigate(Page);
             }catch(Exception ex){
                 if(disposed)return;
@@ -108,7 +111,7 @@ namespace SuiFu {
         }
         void Receive(Dictionary<string,object> d){
             string cmd=(string)d["cmd"];
-            if(cmd=="hello"){enabled=true;Send(new {type="hello",hot=registered});return;}
+            if(cmd=="hello"){enabled=true;Send(new {type="hello",hot=registered,bulkHot=bulkRegistered});return;}
             if(cmd=="outbox"){
                 BeginInvoke((Action)(()=>{
                     try{
@@ -119,8 +122,28 @@ namespace SuiFu {
                 }));
                 return;
             }
-            if(cmd=="option"){optIn=(bool)d["on"];if(!optIn)Disarm();return;}
-            if(cmd=="capture"){if(enabled&&!active&&!transferring)BeginInvoke((Action)CaptureNow);return;}
+            if(cmd=="option"){optIn=(bool)d["on"];if(!optIn&&!armedSelection)Disarm();return;}
+            if(cmd=="appendSelection"){
+                int request=(int)d["request"];
+                if(!enabled||active||transferring||inbound!=null){
+                    Send(new {type="append",request,error="正在读取上一批材料，请稍后再试。"});return;
+                }
+                Disarm();
+                try{
+                    var imported=new Outcome();
+                    FilesIn.Selected(IntPtr.Zero).Bind(imported);
+                    batch=Guid.NewGuid().ToString("N");inbound=imported.Files;
+                    Send(new {type="append",request,id=batch,items=inbound.Select(f=>f.Name).ToArray()});
+                }catch(InvalidOperationException ex){
+                    Send(new {type="append",request,error=ex.Message});
+                }catch(Exception){
+                    Send(new {type="append",request,error="本批文件读取失败，请重新多选复制。"});
+                }
+                return;
+            }
+            if(cmd=="capture"||cmd=="captureSelection"){
+                if(enabled&&!active&&!transferring)BeginInvoke((Action)(()=>CaptureNow(cmd=="captureSelection")));return;
+            }
             if(cmd=="received"){
                 if((string)d["id"]==batch){batch=null;inbound=null;}return;
             }
@@ -136,7 +159,7 @@ namespace SuiFu {
             if(cmd=="seal"){packet.Seal();Send(new {type="ready",key=key,count=packet.Count});return;}
             if(cmd=="autoCopy"&&packet.Ready&&!active&&!transferring){
                 string id=(string)d["id"];
-                if(id==null||id!=armedBatch||!optIn){Send(new {type="autoResult",key,ok=false,message="自动复制已失效，请核对后点「全部复制」。"});return;}
+                if(id==null||id!=armedBatch||(!optIn&&!armedSelection)){Send(new {type="autoResult",key,ok=false,message="自动复制已失效，请核对后点「全部复制」。"});return;}
                 bool valid=packet.MatchesCapture(armedFiles);
                 var expected=armedSeq;
                 Disarm();
@@ -188,26 +211,33 @@ namespace SuiFu {
         protected override void WndProc(ref Message m){
             if(m.Msg==0x312){
                 int code=m.WParam.ToInt32();
-                if(code==409&&enabled&&!active&&!transferring)BeginInvoke((Action)CaptureNow);
+                if((code==409||code==413)&&enabled&&!active&&!transferring)
+                    BeginInvoke((Action)(()=>CaptureNow(code==413)));
                 else if(code!=409&&session!=null)session.HotKey(code);
                 return;
             }
             base.WndProc(ref m);
         }
-        async void CaptureNow(){
+        async void CaptureNow(bool includeFiles){
             if(disposed||active||transferring||!enabled)return;
             active=true;Disarm();
-            bool requested=optIn;
+            bool requested=optIn&&!includeFiles;
+            SelectionBatch selection=null;
             Send(new {type="starting"});
             Outcome result=null;string error=null;
             try{
+                if(includeFiles){
+                    var activeWindow=Win.GetForegroundWindow();
+                    var chat=WeChatMenu.IsWeChat(activeWindow)?activeWindow:IntPtr.Zero;
+                    selection=FilesIn.Selected(chat);
+                }
                 Rectangle monitor=Screen.FromPoint(Cursor.Position).Bounds;
                 Hide();await Task.Delay(240);
                 if(disposed)return;
                 try{Win.DwmFlush();}catch{}
                 Rectangle area;
                 using(var screen=Win.Grab(monitor))
-                using(var select=new SelectOverlay(monitor,screen)){
+                using(var select=new SelectOverlay(monitor,screen,selection==null?null:selection.Preview)){
                     select.Shown+=(s,e)=>select.Activate();
                     if(select.ShowDialog()!=DialogResult.OK)return;
                     area=select.Chosen;
@@ -215,7 +245,7 @@ namespace SuiFu {
                 await Task.Delay(170);
                 if(disposed)return;
                 try{Win.DwmFlush();}catch{}
-                using(session=new CaptureSession(this,area,monitor,requested)){
+                using(session=new CaptureSession(this,area,monitor,requested,selection)){
                     result=await session.Run();
                 }
             }catch(InvalidOperationException ex){error=ex.Message;}
@@ -228,14 +258,16 @@ namespace SuiFu {
                     if(result==null)Send(new {type="cancel",message=error??"已取消截图，保留原有内容。"});
                     else {
                         batch=Guid.NewGuid().ToString("N");inbound=result.Files;
-                        bool autoCopy=requested&&result.CheckedAll&&!result.Warning&&result.Seen.Reliable&&inbound.Count>1&&
-                            inbound.Skip(1).All(f=>result.Rows.ContainsKey(f)&&f.Name.Length<=135);
-                        if(autoCopy){armedBatch=batch;armedFiles=inbound.Skip(1).ToList();armedSeq=result.ClipboardEnd;expiry.Start();}
+                        bool bulk=selection!=null&&result.SelectionCount>0;
+                        bool precise=bulk?result.SelectionCount==inbound.Count-1:
+                            requested&&result.Seen.Reliable&&inbound.Skip(1).All(f=>result.Rows.ContainsKey(f));
+                        bool autoCopy=precise&&result.CheckedAll&&!result.Warning&&inbound.Count>1&&inbound.Skip(1).All(f=>f.Name.Length<=135);
+                        if(autoCopy){armedSelection=bulk;armedBatch=batch;armedFiles=inbound.Skip(1).ToList();armedSeq=result.ClipboardEnd;expiry.Start();}
                         var reports=result.Seen.Rows.OrderBy(row=>row.bounds.Y).Select(row=>new {
                             row.name,row.image,row.voice,row.video,row.issue,row.method,idx=row.asset==null?-1:inbound.IndexOf(row.asset),
                             box=new[]{row.bounds.X,row.bounds.Y,row.bounds.Width,row.bounds.Height}
                         }).ToArray();
-                        Send(new {type="shot",id=batch,autoCopy,reports,checkedAll=result.CheckedAll,items=inbound.Select(f=>f.Name).ToArray(),
+                        Send(new {type="shot",id=batch,autoCopy,reports,selectionCount=result.SelectionCount,checkedAll=result.CheckedAll,items=inbound.Select(f=>f.Name).ToArray(),
                             anchors=inbound.Select(f=>result.Anchors(f)).ToArray(),
                             notice=result.Notice,warning=result.Warning,height=result.Height,width=result.Width,frames=result.Frames});
                     }

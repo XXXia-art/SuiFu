@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../source/Stitch.cs"/>
     <Compile Include="../source/Outcome.cs"/>
+    <Compile Include="../source/SelectionBatch.cs"/>
     <Compile Include="../source/Packet.cs"/>
     <Compile Include="../source/Formats.cs"/>
     <Compile Include="../source/Walk.cs"/>

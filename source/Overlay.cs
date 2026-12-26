@@ -4,12 +4,14 @@ using System.Windows.Forms;
 namespace SuiFu {
     sealed class SelectOverlay: Form {
         readonly Bitmap screen;
+        readonly string preview;
         Point anchor;
         bool pressed;
         Rectangle rect;
         readonly float ratio;
         public Rectangle Chosen{get;private set;}
-        public SelectOverlay(Rectangle bounds,Bitmap picture) {
+        public SelectOverlay(Rectangle bounds,Bitmap picture,string attachmentPreview=null) {
+            preview=attachmentPreview;
             screen=picture;
             StartPosition=FormStartPosition.Manual;AutoScaleMode=AutoScaleMode.None;
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;
@@ -24,12 +26,13 @@ namespace SuiFu {
                 using(var p=new Pen(Color.FromArgb(42,226,171),2))g.DrawRectangle(p,rect);
             }
             string text=pressed?string.Format("{0} × {1}  |  松开开始滚动，F8 完成，Esc 取消",rect.Width,rect.Height):"框住滚动的消息区，避开标题、输入框和滚动条   ·   Esc 取消";
+            if(!pressed&&!string.IsNullOrEmpty(preview))text=preview+"　·　请框选对应聊天，F8 合并复制，Esc 取消";
             using(var font=Win.Ui(15*ratio,FontStyle.Bold)){
                 var size=TextRenderer.MeasureText(text,font);
                 int w=Math.Min(Width-12,size.Width+36),h=size.Height+22;
                 var box=new Rectangle(pressed?Math.Min(Width-w-6,Math.Max(6,rect.Left)):(Width-w)/2,pressed?(rect.Top>h+12?rect.Top-h-9:Math.Min(Height-h-6,rect.Bottom+9)):32,w,h);
                 using(var brush=new SolidBrush(Win.Ink))g.FillRectangle(brush,box);
-                TextRenderer.DrawText(g,text,font,box,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine);
+                TextRenderer.DrawText(g,text,font,box,Color.White,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.EndEllipsis|TextFormatFlags.NoPrefix);
             }
         }
         protected override void OnMouseDown(MouseEventArgs e){

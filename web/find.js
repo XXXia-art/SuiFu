@@ -25,13 +25,17 @@ async function namesOf(img,onstep=()=>{}){
  }
  return lines
 }
-function fileZones(img){
+function fileZones(img,colorIcons=false){
  const dim=Math.min(1,960/img.width,23000/img.height)
  const w=Math.round(img.width*dim),h=Math.round(img.height*dim),c=cv(w,h),ctx=c.getContext('2d')
  ctx.drawImage(img,0,0,w,h)
  const v=ctx.getImageData(0,0,w,h).data;
  const flags=new Uint8Array(w*h)
- for(let i=0;i<flags.length;i++){let r=v[4*i],g=v[4*i+1],b=v[4*i+2];if(r>148&&g<r*.72&&b<r*.79)flags[i]=1}
+ for(let i=0;i<flags.length;i++){
+  const r=v[4*i],g=v[4*i+1],b=v[4*i+2]
+  if(r>148&&g<r*.72&&b<r*.79||
+     colorIcons&&(g>116&&r<g*.65&&b<g*.92||b>145&&r<b*.70&&g<b*.91||r>170&&g<r*.86&&b<r*.5))flags[i]=1
+ }
  const stack=new Int32Array(w*h)
  const res=[]
  for(let k=0;k<flags.length;k++)if(flags[k]){
@@ -42,6 +46,8 @@ function fileZones(img){
   }
   const dw=r+1-l,dh=b+1-t;
   if(dw<14||dh<14||dh>0.36*w||dw/dh<.50||dw/dh>1.42||n<dw*dh*.35)continue
+  // In selection mode avoid scanning the avatar columns as file cards.
+  if(colorIcons&&(r<w*.11||l>w*.89))continue
   const cy=(b+t)/2
   for(let side of [-1,1]){
    let x=side<0?Math.max(0,l-5.1*dh):r+1,rr=side<0?l:Math.min(w,r+5.1*dh)
@@ -119,8 +125,9 @@ function clearCard(img,z){
   x.putImageData(val,0,0)
   return c
 }
-async function cards(img){
- const zs=fileZones(img),out=[]
+async function cards(img,zs=fileZones(img),selected=null){
+ const out=[]
+ const looksLikeName=text=>selected?selected.has(norm(text)):/\.pdf$/i.test(norm(text))
  if(!zs.length)return out
  const t=await ocr()
  await t.setParameters({tessedit_pageseg_mode:'7',user_defined_dpi:'220'})
@@ -130,13 +137,13 @@ async function cards(img){
    const crop=cardText(img,z,px);if(!crop)break
    const d=(await t.recognize(crop.c)).data
    const one={...crop.rect,text:d.text.trim(),confidence:d.confidence}
-   if(!/\.pdf$/i.test(norm(one.text)))continue
+   if(!looksLikeName(one.text))continue
    trials.push(one)
    if(one.confidence>90||trials.length>1&&one.confidence>=80&&norm(one.text)===norm(trials[0].text))break
   }
   if(!trials.length||Math.max(...trials.map(m=>m.confidence))<85){
    const v=(await t.recognize(clearCard(img,z))).data
-   if(/\.pdf$/i.test(norm(v.text))){
+   if(looksLikeName(v.text)){
     trials.push({x:z.x+z.w*.17,y:z.y+z.h*.22,w:z.w*.74,h:z.h*.76,text:v.text.trim(),confidence:v.confidence})
    }
   }

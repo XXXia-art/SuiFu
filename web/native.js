@@ -50,12 +50,24 @@ function sendFiles(cmd){
   post({cmd,key:String(confirmed)})
  }
 }
+async function fetchAsset(msg,i){
+ const r=await fetch('/'+msg.id+'/'+i,{cache:'no-store'})
+ if(!r.ok)throw Error('capture')
+ const n=msg.items[i],m=n.split('.').pop().toLowerCase()
+ const file=new File([await r.blob()],n,{type:({pdf:'application/pdf',webp:'image/webp',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg'})[m]})
+ if(msg.type==='append'||msg.selectionCount&&i>0)validatedPicks.add(file)
+ return file
+}
 async function incoming(e){
  const msg=e.data
  if(!msg)return
+ if(msg.type==='append')return receiveAppend(msg)
  if(msg.type==='hello'){
   $('captureKeys').textContent=msg.hot?'Ctrl + Alt + X':'用按钮启动'
-  $('quickKey').textContent=msg.hot?'按 Ctrl + Alt + X':'点击上方「框选聊天」'
+  $('selectionKeys').textContent=msg.bulkHot?'Ctrl + Alt + B':'点此开始'
+  $('quickKey').textContent=msg.bulkHot?'多选复制后，按 Ctrl + Alt + B':'多选复制后，点「带附件截图」'
+  $('readyHelp').textContent='先在微信多选复制，再框选聊天并慢慢滚动。'
+  if(msg.bulkHot===false)setNotice('带附件截图的快捷键已被占用。请用「带附件截图」按钮。',true)
   if(!msg.hot)setNotice('全局快捷键已被占用，请用「框选聊天」开始。',true)
  }
  if(msg.type==='tip')tip(msg.message)
@@ -75,7 +87,7 @@ async function incoming(e){
   maybeCopy()
  }
  if(msg.type==='starting'){
-  isCapturing=true;readingOrder++;resetArm();autoPosted=0;copiedKey=null;lastAutoKey='';staging()
+  pendingAdd=null;isCapturing=true;readingOrder++;resetArm();autoPosted=0;copiedKey=null;lastAutoKey='';staging()
   $('viewer').close()
  }
  if(msg.type==='cancel'){
@@ -87,10 +99,7 @@ async function incoming(e){
   try{
    const fs=[]
    for(let i=0;i<msg.items.length;i++){
-    const r=await fetch('/'+msg.id+'/'+i,{cache:'no-store'})
-    if(!r.ok)throw Error('capture')
-    const n=msg.items[i],m=n.split('.').pop().toLowerCase()
-    const file=new File([await r.blob()],n,{type:({pdf:'application/pdf',webp:'image/webp',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg'})[m]})
+    const file=await fetchAsset(msg,i)
     if(order!==readingOrder)return
     fs.push(file);ingest.add(file)
     if(i){
@@ -100,7 +109,12 @@ async function incoming(e){
    }
    const reports=saveReports(fs[0],fs,msg)
    if(order!==readingOrder)return
-   const candidates=isSample?[]:pool.map(m=>m.file).filter(f=>!ingest.has(f))
+   const total=msg.selectionCount||0
+   if(total){
+    if(!Number.isInteger(total)||total<1||total!==fs.length-1||badSelection(fs.slice(1)))throw Error('selection count')
+    bindPicks(fs[0],fs.slice(1))
+   }
+   const candidates=total||isSample?[]:pool.map(m=>m.file).filter(f=>!ingest.has(f))
    let extras=[...fs.slice(1),...candidates]
    let warning=!!msg.warning, info=msg.notice
    if(extras.length>30||extras.reduce((s,f)=>s+f.size,0)>100*1024*1024){
@@ -108,10 +122,11 @@ async function incoming(e){
    }
    isCapturing=false
    const task=start(fs[0],extras)
-   if(msg.autoCopy&&$('auto').checked&&msg.checkedAll&&!warning&&reports.length===msg.reports?.length){
-     armed={id:msg.id,seq,shot:fs[0],clean:true,files:fs.slice(1),rows:reports}
+   if(msg.autoCopy&&(total||$('auto').checked)&&msg.checkedAll&&!warning&&(total||reports.length===msg.reports?.length)){
+     armed={id:msg.id,seq,total,shot:fs[0],clean:true,files:fs.slice(1),rows:reports}
    }else post({cmd:'disarm',id:msg.id})
-   setNotice('已截取 '+msg.width+' × '+msg.height+' px　·　'+msg.frames+' 帧　·　取到 '+(fs.length-1)+' 份候选。'+info,warning)
+   if(total)setNotice('已截取 '+msg.width+' × '+msg.height+' px　·　已载入 '+total+' 份多选文件。'+(info||'')+(!msg.autoCopy&&!info?' 请核对后点「全部复制」。':''),warning)
+   else setNotice('已截取 '+msg.width+' × '+msg.height+' px　·　'+msg.frames+' 帧　·　取到 '+(fs.length-1)+' 份候选。'+info,warning)
    await task
   }catch{
    if(order===readingOrder){
@@ -126,17 +141,19 @@ function initDesktop(){
  if(!desktop)return
  document.body.classList.add('desk')
  $('nativeTools').hidden=false;$('nativeButtons').hidden=false
- $('own').hidden=true;$('capture').hidden=false
+ $('own').hidden=true;$('capture').hidden=false;$('captureSelection').hidden=false
  $('mode').textContent='本地材料'
  $('helpTitle').textContent='使用提示'
  $('saveDir').hidden=true;$('saveZip').className='ghost'
- $('footerInfo').textContent='桌面试用版 0.4　·　不发送消息，不读取聊天数据库。'
+ $('footerInfo').textContent='桌面试用版 0.5　·　不发送消息，不读取聊天数据库。'
  $('dirGuide').textContent='Windows 10 / 11 x64。'
  $('auto').onchange=()=>{
-  if(!$('auto').checked)resetArm()
+  if(!$('auto').checked&&!armed?.total)resetArm()
   post({cmd:'option',on:$('auto').checked})
  }
  $('auto').onchange()
+ $('pasteFiles').hidden=false;$('pasteFiles').onclick=requestAppend
+ $('captureSelection').onclick=()=>{if(!saving&&!isCapturing)post({cmd:'captureSelection'})}
  $('capture').onclick=()=>{if(!saving&&!isCapturing)post({cmd:'capture'})}
  $('outbox').onclick=()=>post({cmd:'outbox'})
  $('fileCopy').onclick=()=>sendFiles('copy')

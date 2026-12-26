@@ -18,6 +18,7 @@ namespace SuiFu {
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly TaskCompletionSource<Outcome> finished=new TaskCompletionSource<Outcome>();
         readonly bool requested;
+        readonly SelectionBatch selected;
         uint clipboardBefore;
         int blocked;
         string alert;
@@ -25,11 +26,12 @@ namespace SuiFu {
         DateTime started=DateTime.UtcNow;
         string msg="";
         DateTime msgUntil=DateTime.MinValue;
-        public CaptureSession(Form owner,Rectangle area,Rectangle display,bool autoRequested){
+        public CaptureSession(Form owner,Rectangle area,Rectangle display,bool autoRequested,SelectionBatch selection=null){
             host=owner;this.area=area;
             target=Win.Root(new Point(area.X+area.Width/2,area.Y+area.Height/2));
             if(!Win.ValidTarget(area,target)||!Win.GetWindowRect(target,out previous))throw new InvalidOperationException("请在同一个聊天窗口内框选，去掉边缘和悬浮窗口。");
-            stack=new Stitch(Win.Capture(area));requested=autoRequested;
+            stack=new Stitch(Win.Capture(area));selected=selection;requested=autoRequested&&selected==null;
+            if(selected!=null)selected.Bind(result);
             clipboardBefore=Win.GetClipboardSequenceNumber();
             meter=new Meter(area,display);meter.End+=Handle;
             timer=new Timer{Interval=105};timer.Tick+=(s,e)=>Tick();
@@ -37,7 +39,7 @@ namespace SuiFu {
         public Task<Outcome> Run(){
             hotF8=Win.RegisterHotKey(host.Handle,410,0x4000,(uint)Keys.F8);
             hotEsc=Win.RegisterHotKey(host.Handle,411,0x4000,(uint)Keys.Escape);
-            hotF6=Win.RegisterHotKey(host.Handle,412,0x4000,(uint)Keys.F6);
+            hotF6=selected==null&&Win.RegisterHotKey(host.Handle,412,0x4000,(uint)Keys.F6);
             meter.Show();RefreshStatus();timer.Start();
             return finished.Task;
         }
@@ -45,7 +47,7 @@ namespace SuiFu {
             if(ended)return;
             if(key==410)Handle(true);
             if(key==411)Handle(false);
-            if(key==412&&!reading){
+            if(key==412&&hotF6&&!reading){
                 uint s=Win.GetClipboardSequenceNumber();
                 try{
                     int n=s==clipboardBefore?0:FilesIn.FromClipboard(result.Files,0,s,false,null,true);
@@ -59,6 +61,7 @@ namespace SuiFu {
             if(ended)return;
             string kind=requested?"滚动后 F8 取件":"向上或向下滚动";
             string line=string.Format("{0}　{1} px　附件 {2}",kind,stack.Height,result.Files.Count);
+            if(selected!=null)line=stack.Height+" px　已锁定 "+selected.Count+" 份附件　F8 合并长图";
             if(hotF6)line+="　F6 补入";
             if(!hotEsc||!hotF8)line="快捷键冲突，请用右侧按钮完成或取消";
             if(DateTime.UtcNow<msgUntil)line=msg;
@@ -142,7 +145,11 @@ namespace SuiFu {
                 byte[] bytes=Win.Png(stack,pixels);
                 if(bytes.Length>Formats.ImagesMax)throw new InvalidOperationException("长图超过 20 MB，请分段截取。");
                 Outcome export=result;
-                if(requested&&WeChatMenu.IsWeChat(target)&&!uncertain){
+                if(selected!=null){
+                    var reason=selected.Check(result,target,Win.Pid(target),Win.GetClipboardSequenceNumber(),WeChatMenu.IsWeChat(target));
+                    if(reason.Length>0)reasons.Add(reason);
+                    export.CheckedAll=reasons.Count==0;
+                }else if(requested&&WeChatMenu.IsWeChat(target)&&!uncertain){
                     meter.Retrieving();
                     var working=new Outcome();
                     working.Files.AddRange(result.Files);
@@ -161,7 +168,7 @@ namespace SuiFu {
                 export.Frames=stack.Count;export.Width=stack.Width;export.Height=stack.Height;
                 export.Warning=reasons.Count>0;
                 export.Notice=String.Join(" ",reasons);
-                export.ClipboardEnd=Win.GetClipboardSequenceNumber();
+                export.ClipboardEnd=selected==null?Win.GetClipboardSequenceNumber():selected.Sequence;
                 export.Files.Insert(0,new Asset("聊天截图.png",bytes));
                 CloseMeter();
                 finished.TrySetResult(export);

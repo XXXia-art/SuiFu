@@ -16,18 +16,35 @@ namespace SuiFu {
         [DllImport("user32.dll")]static extern bool CloseClipboard();
         [DllImport("user32.dll")]static extern IntPtr GetClipboardData(uint format);
         [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern uint DragQueryFile(IntPtr hd,uint idx,StringBuilder buffer,uint len);
-        static string[] Paths(uint pid,uint expected){
+        // Explicit bulk capture only. Read CF_HDROP once. Text, HTML, and
+        // other clipboard formats are intentionally left untouched.
+        public static SelectionBatch Selected(IntPtr initialChat) {
+            var seq=Win.GetClipboardSequenceNumber();
+            var pid=Win.Pid(Win.GetClipboardOwner());
+            var paths=Paths(0,seq,true);
+            if(paths==null)throw new InvalidOperationException("剪贴板正忙或已变化，请在微信重新多选复制。");
+            string outbox=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"SuiFu","Outbox")+Path.DirectorySeparatorChar;
+            if(paths.Any(s=>s.StartsWith(outbox,StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("这是随附已导出的材料。请回到微信重新多选复制，避免把上一张聊天长图也带进来。");
+            var items=SelectionBatch.Load(paths,seq,pid,initialChat,ReadLocal);
+            if(Win.GetClipboardSequenceNumber()!=seq||Win.Pid(Win.GetClipboardOwner())!=pid)
+                throw new InvalidOperationException("读取期间剪贴板发生变化，请在微信重新复制。");
+            return items;
+        }
+        static string[] Paths(uint pid,uint expected,bool explicitBatch=false){
             if(!OpenClipboard(IntPtr.Zero))return null;
             try{
                 if(Win.GetClipboardSequenceNumber()!=expected)return null;
                 if(pid!=0&&Win.Pid(Win.GetClipboardOwner())!=pid)return null;
                 var h=GetClipboardData(15);if(h==IntPtr.Zero)return new string[0];
                 uint n=DragQueryFile(h,0xFFFFFFFF,null,0);
-                if(n>30||(pid!=0&&n!=1))return null;
+                if(explicitBatch&&n>Formats.CountMax)throw new InvalidOperationException("所选附件超过 30 份，请分批复制。未导入任何文件。");
+                if(n>Formats.CountMax||(pid!=0&&n!=1))return null;
                 var paths=new List<string>();
                 for(uint i=0;i<n;i++){
                     var s=new StringBuilder(512);uint read=DragQueryFile(h,i,s,512);
                     if(read>0&&read<511)paths.Add(s.ToString());
+                    else if(explicitBatch)throw new InvalidOperationException("文件路径过长或不完整，整批未导入。");
                 }
                 return paths.ToArray();
             }finally{CloseClipboard();}

@@ -1,5 +1,5 @@
 // Keep one ordered list for the review UI, the PNG margin and every output route.
-// Never use the order returned by the file picker, clipboard or drag/drop target.
+// Use message position whenever known, otherwise keep the selected list order.
 const sourceAnchors=new WeakMap()
 const code=i=>String(i).padStart(2,'0')
 const rowHeight=z=>z.height||z.h||Math.max(20,$('shot').naturalWidth*.045)
@@ -136,7 +136,13 @@ function initContext(){
  }
  $('pinRemove').onclick=()=>{if(placement)finishPlacement(positions(placement.m).filter((_,i)=>i!==placement.index))}
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&placement&&!$('viewer').open)stopPlacement()})
- $('numbered').onchange=()=>{markEdited();stopPlacement();tip(defaults);render()}
+ $('numbered').onchange=()=>{
+  markEdited();stopPlacement();tip(defaults)
+  if($('numbered').checked&&shot&&pool.some(m=>m.deferPlacement)){
+   start(shot,pool.map(m=>m.file));return
+  }
+  render()
+ }
  $('viewOutput').onclick=()=>{
   if(!readyOutput())return
   const top=prepared.files[0]

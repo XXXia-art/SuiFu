@@ -15,7 +15,7 @@ def make():
  notice='Tesseract.js (6.0.1, worker.min.js modified for offline language initialization: select lang.code instead of lang.data) + tesseract.js-core + Tesseract trained data (chi_sim / eng, best_int) · Apache 2.0\nhttps://github.com/naptha/tesseract.js\nhttps://github.com/tesseract-ocr/tessdata_best\n'+read('tesseract.js-core/LICENSE')+'\n'+read(d+'worker.min.js.LICENSE.txt')+read(d+'tesseract.min.js.LICENSE.txt')+'\nfflate 0.8.2\n'+read('fflate/LICENSE')
  assets['formats']={k:v.split() for k,v in re.findall(r'public const string (\w+)="([^"]+)"',P('../source/Formats.cs').read_text())}
  assert set(assets['formats'])=={'Images','Documents','Packages','Drawings','Media'}
- scripts=codewrap(short(d+'tesseract.min.js'))+codewrap(read('fflate/umd/index.js'))+codewrap('const embedded='+json.dumps(assets,ensure_ascii=False)+';\n'+P('find.js').read_text())+codewrap(P('context.js').read_text())+codewrap(P('margin.js').read_text())+codewrap(P('receive.js').read_text())+codewrap(P('native.js').read_text())+codewrap(P('app.js').read_text())
+ scripts=codewrap(short(d+'tesseract.min.js'))+codewrap(read('fflate/umd/index.js'))+codewrap('const embedded='+json.dumps(assets,ensure_ascii=False)+';\n'+P('find.js').read_text())+codewrap(P('context.js').read_text())+codewrap(P('margin.js').read_text())+codewrap(P('receive.js').read_text())+codewrap(P('native.js').read_text())+codewrap(P('selection.js').read_text())+codewrap(P('app.js').read_text())
  out=P('base.html').read_text().replace('@@SCRIPTS@@',scripts).replace('@@NOTICE@@',html.escape(notice))
  P('../build/app.html').write_text(out)
 if __name__=='__main__': make()

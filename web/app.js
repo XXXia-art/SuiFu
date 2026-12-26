@@ -27,7 +27,7 @@ function view(f,url,context=false){
   if(!desktop){window.open(url,'_blank','noopener,noreferrer');return}
   $('full').hidden=true;$('notice').hidden=true;$('pdfView').hidden=false;$('viewTitle').textContent=f.name;$('pdfView').src=url;$('viewer').showModal();return
  }
- $('viewTitle').textContent=context?f.name+(prepared?.marked&&f===prepared.files[0].file?'　·　按右侧编号查看附件':'　·　原始长图'):f.name
+ $('viewTitle').textContent=context?f.name+(prepared?.marked&&f===prepared.files[0].file?'　·　按图中编号查看附件':'　·　原始长图'):f.name
  $('full').src=url;$('full').hidden=false;$('notice').hidden=true;$('viewer').showModal()
  $('viewer').scrollTop=0;$('viewer').scrollLeft=0
 }
@@ -35,11 +35,12 @@ function exportsUpdate(){
  const list=allSelected(),n=pool.filter(x=>x.selected).length
  $('count').textContent=shot?'聊天长图 1 张 + 附件 '+n+' 份':'尚未选择聊天截图'
  $('size').textContent=list.length?size(list.reduce((v,z)=>v+z.file.size,0)):''
- $('numbered').disabled=saving||busy||!shot||!n
+ $('pasteFiles').disabled=!!pendingAdd||saving||busy||!shot||!ready||isSample||isCapturing
+ $('numbered').disabled=saving||busy||isCapturing||!!pendingAdd||(!desktop&&(!shot||!n))
  $('viewOutput').disabled=$('saveZip').disabled=$('saveDir').disabled=!readyOutput()
  if(shot){
   const dim=$('shot').naturalWidth+' × '+$('shot').naturalHeight+' px'
-  $('imageInfo').textContent=dim+'　·　'+(n&&$('numbered').checked?'导出时编号放在右侧留白，保留全部聊天内容。':'保留原截图，包含聊天中的缩略图和文件卡片。')
+  $('imageInfo').textContent=dim+'　·　'+(n&&$('numbered').checked?'保留聊天，已定位的编号放在右侧，未定位的列在图尾。':'保留原截图，包含聊天中的缩略图和文件卡片。')
  }
 }
 function marker(m,z,id,i){
@@ -64,14 +65,14 @@ function render(){
   check.type='checkbox';check.checked=m.selected;check.disabled=busy||saving||!!m.error
   check.setAttribute('aria-label','带上 '+m.file.name)
   check.onchange=()=>{
-   if(check.checked&&shot&&!m.hit&&$('numbered').checked){check.checked=false;beginPlacement(m);return}
+   if(check.checked&&shot&&!m.hit&&!isPick(m.file)&&$('numbered').checked){check.checked=false;beginPlacement(m);return}
    markEdited();m.selected=check.checked;m.userSet=true;tip(defaults)
    if(!$('status').classList.contains('problem'))status('已手动调整，当前带上 '+pool.filter(x=>x.selected).length+' 份附件。')
    render();document.querySelector('input[data-key="'+m.key+'"]')?.focus({preventScroll:true})
   }
   check.dataset.key=m.key;check.id='pick-'+m.key
   label.append(check)
-  if(!m.image||m.error)label.append(make('div','icon '+(m.pdf?'pdf':''),m.error?'?':labelType(m.file)))
+  if(!m.image||m.error||m.noPreview)label.append(make('div','icon '+(m.pdf?'pdf':''),m.error?'?':labelType(m.file)))
   else {const img=make('img','icon');img.src=m.url;img.alt='';label.append(img)}
   const content=make('div','name'),line=make('div','nameLine'),name=make('b','',m.file.name)
   if(m.selected&&shot){
@@ -86,6 +87,9 @@ function render(){
   let reason=m.copy?'仅剪贴板副本':m.manual?'手动定位':m.disputed?'位置待核对':m.conflict?'需人工区分':m.direct?sourceAnchors.get(m.file)?.manual?'手动补入':isSample?'示例消息位置':'微信消息位置':m.hit?!m.image?'同名，需确认版本':'缩略图相似':m.selected?'手动加入':'没有匹配'
   if(m.repeats?.length)reason+=' · '+(1+m.repeats.length)+' 处'
   if(!m.hit&&!m.selected&&!m.copy&&!m.disputed&&ingest.has(m.file))reason='本轮补入，请核对'
+  if(isPick(m.file)&&!m.manual)reason=m.hit?(m.image?'多选 · 缩略图相似':'多选 · 文件名匹配'):m.selected?'多选 · 保留，位置待确认':'多选 · 已取消'
+  if(m.deferPlacement&&!m.manual)reason=m.selected?'多选 · 原样附带':'多选 · 已取消'
+  if(m.noPreview)reason='多选 · 图片无法预览，请核对文件'
   if(m.error)reason=m.error
   if(!shot)reason='等待截图'
   content.append(line,make('small','meta'+(m.conflict||m.error||m.copy?' warn':''),reason+' · '+(m.dim||'')+size(m.file.size)))
@@ -93,7 +97,7 @@ function render(){
   row.append(label,content)
   if(!m.error&&!busy){
    const ops=make('div','fileOps'),btn=make('button','preview',m.pdf?'打开':m.image?'预览':'详情')
-   btn.onclick=()=>view(m.file,m.url);ops.append(btn)
+   btn.onclick=()=>view(m.file,m.url);if(!m.noPreview)ops.append(btn)
    if(shot&&!saving){
     const place=make('button','place'+(m.hit?'':' wanted'),m.hit?'改位置':'标位置')
     place.title=m.hit?'调整它在长图中的位置':'在截图上指出位置并加入此文件'
@@ -107,7 +111,7 @@ function render(){
  $('pool').textContent=pool.length?'本地候选 '+pool.length+' 份':'可拖入图片、文档和其他原件'
  $('extra').hidden=other===0;$('extraLabel').textContent='未匹配的文件（'+other+'），可手动标位置'
  $('clearFiles').hidden=!pool.length
- renderReports();updateOutput()
+ renderReports();refreshPickedSummary();updateOutput()
 }
 function changeView(asSample){
  isSample=asSample
@@ -115,24 +119,26 @@ function changeView(asSample){
  $('own').textContent=asSample?'试自己的截图':'回到示例'
  $('solution').hidden=$('question').hidden=!asSample;$('solution').open=false
  $('guide').textContent=asSample?defaultGuide:'粘贴聊天长图，选择订单原件。点附件编号回到对应消息，需要时点「改位置」。预览导出图，确认后将长图和原件一起拖入 GPT。换客户时先清空。'
- if(desktop&&!asSample)$('guide').textContent='在微信按 Ctrl + Alt + X，框选消息后慢慢滚动。按 F8 后暂时别动微信，程序会回看取件。看到「已复制」再到 AI 按 Ctrl + V。若提示缺件，可点「补原件」。截图过程中也能复制文件后按 F6。'
+ if(desktop&&!asSample)$('guide').textContent='微信多选文件并复制，按 Ctrl + Alt + B 框选聊天，滚动后按 F8。看到「已复制」再到 AI 按 Ctrl + V。已有长图时，也可按 Ctrl + V 或点「粘贴附件」，再点「全部复制」。要换截图，请点「选择截图」。'
  if(!asSample)$('cases').value='own'
 }
 async function start(pic,files,asSample=false){
  if(saving)return
+ pendingAdd=null
  if(pic&&pic===shot)markEdited()
  else {resetArm();autoPosted=0;copiedKey=null;lastAutoKey=''}
  if(!pic||!ingest.has(pic))setNotice('')
  if($('viewer').open)$('viewer').close()
+ adoptPending(pic,files)
  rememberChoices(pic,files)
  const id=++seq;ready=false;busy=false;note='';findings=[];skipped='';shot=null;pool=[];forget()
  $('extra').open=false;$('bar').hidden=true;$('shot').removeAttribute('src');$('frame').hidden=true;$('empty').hidden=false;$('dropShot').scrollTop=0;$('imageInfo').textContent='支持 PNG、JPG、WebP。选区请包含完整的缩略图和文件名。'
  changeView(asSample);tip(defaults);render()
- const accepted=Array.from(files).filter(f=>f.size>0&&attachable(f)&&f.size<=maxBytes(f)&&!(pic&&pic.name===f.name&&pic.size===f.size&&pic.lastModified===f.lastModified))
+ const accepted=Array.from(files).filter(f=>f.size>0&&attachable(f)&&f.size<=maxBytes(f)&&!(!pickedFor.has(f)&&pic&&pic.name===f.name&&pic.size===f.size&&pic.lastModified===f.lastModified))
  if(accepted.length>30||accepted.reduce((q,f)=>q+f.size,0)>100*1024*1024){skipped='候选超过 30 份或 100 MB，请改选小一点的项目文件夹。';accepted.length=0}
  else if(accepted.length!==files.length)skipped='已跳过 '+(files.length-accepted.length)+' 份重复截图、格式不符、空白或过大的文件。'
- pool=accepted.map((file,key)=>({file,key,image:imageType(file),pdf:isPDF(file),url:addURL(file),selected:false,copy:ingest.has(file)&&file.name.startsWith('剪贴板副本-')}))
- if(!pic){render();return status((desktop?(pool.length?'已加入 '+pool.length+' 份候选。回到聊天窗口，按快捷键框选。':'用快捷键框选微信消息。按 F8 后会尝试取回图片和文件。'):'请先粘贴或拖入聊天截图。')+skipped,!!skipped)}
+ pool=accepted.map((file,key)=>({file,key,image:imageType(file),pdf:isPDF(file),url:addURL(file),selected:false,copy:!pickedFor.has(file)&&ingest.has(file)&&file.name.startsWith('剪贴板副本-')}))
+ if(!pic){render();return status((desktop?(pool.length?'已加入 '+pool.length+' 份候选。回到聊天窗口，按快捷键框选。':'在微信多选复制附件后，点「带附件截图」。也可以先截长图，再回来粘贴附件。'):'请先粘贴或拖入聊天截图。')+skipped,!!skipped)}
  if(!shotType(pic)||pic.size>20*1024*1024||!pic.size){render();return status('需选择 20 MB 以内的 PNG、JPG 或 WebP 聊天截图。',true)}
  busy=true;render();status('正在读取聊天截图…')
  try{
@@ -143,7 +149,16 @@ async function start(pic,files,asSample=false){
   $('imageInfo').textContent=img.naturalWidth+' × '+img.naturalHeight+' px　·　聊天消息原样保留。'
   img.onclick=e=>placement?pickPosition(e):view(pic,img.src,true)
  }catch(e){if(id!==seq)return;busy=false;render();return status(e.message==='large'?'截图太大，请分段后重新选择。':'无法读取这张截图，请改用 PNG 或 JPG。',true)}
- if(!pool.length){busy=false;ready=true;render();return status(skipped||'当前只有截图。若需附带原件，请选择项目文件夹，或直接拖入文件。',!!skipped)}
+ if(!pool.length){busy=false;ready=true;render();return status(skipped||'长图已保留。在微信多选复制附件，回到这里按 Ctrl + V，单张图片也可以。',!!skipped)}
+ // In raw mode a host-validated selection needs no pixel search, OCR or
+ // recompression. Keep the order provided by Windows and all original bytes.
+ if(!$('numbered').checked&&pool.every(m=>isPick(m.file)&&validatedPicks.has(m.file))){
+  for(const m of pool){m.selected=true;m.deferPlacement=true}
+  restoreChoices()
+  busy=false;ready=true;render()
+  status('保留原始长图和已勾选的附件，未进行消息定位。')
+  return
+ }
  $('bar').hidden=false
  let warning=false
  try{
@@ -163,7 +178,7 @@ async function start(pic,files,asSample=false){
       m.dim=orig.width+' × '+orig.height+' · '
       m.hit=findThumb(area,orig)
      }finally{orig.close()}
-    }catch{m.error='图片读取失败'}
+    }catch{if(isPick(m.file)&&validatedPicks.has(m.file))m.noPreview=true;else m.error='图片读取失败'}
    }
    if(id!==seq)return
    status('正在核对消息中的文件名…')
@@ -171,10 +186,17 @@ async function start(pic,files,asSample=false){
    const docs=pool.filter(m=>!m.image)
    let lines=[],zonesUnclear=false
    try{
-    const zones=fileZones(captured)
-    if(zones.length){lines=await cards(captured);zonesUnclear=!lines.length}
+    // File membership is known for an explicit batch. Read only plausible
+    // filename strips, never run full-chat OCR to decide which files to bring.
+    const batch=pool.length>0&&pool.every(m=>isPick(m.file))
+    const names=batch?new Set(docs.map(m=>norm(m.file.name))):null
+    const zones=batch&&!names.size?[]:fileZones(captured,batch)
+    if(zones.length){
+     lines=await cards(captured,zones,names)
+     zonesUnclear=!batch&&!lines.length
+    }
     if(id!==seq)return
-    if(docs.some(m=>!sourceAnchors.has(m.file)&&(!m.pdf||!lines.some(l=>/\.pdf$/i.test(norm(l.text)))))&&captured.height<=8500){
+    if(!batch&&docs.some(m=>!sourceAnchors.has(m.file)&&(!m.pdf||!lines.some(l=>/\.pdf$/i.test(norm(l.text)))))&&captured.height<=8500){
      lines.push(...await namesOf(captured,v=>{if(seq===id)status('查找文件名… '+Math.round(v*100)+'%')}))
     }
    }catch{note='文件名识别未完成，请手动核对文档。';warning=true}
@@ -204,9 +226,10 @@ async function start(pic,files,asSample=false){
    }
    const dup=pool.filter(m=>m.copy)
    if(dup.length){for(const m of dup)m.selected=false;warning=true;note+='微信仅提供了剪贴板副本，未自动勾选，请补入原件或手动确认。'}
+   keepPicks()
    const conflicts=pool.some(m=>m.conflict)
    if(conflicts){note='同名文件或位置有冲突，已取消勾选。请核对版本，必要时点击「标位置」。'+note;warning=true}
-   if(pool.some(m=>ingest.has(m.file)&&!m.error&&!m.copy&&!m.hit)){
+   if(pool.some(m=>ingest.has(m.file)&&!isPick(m.file)&&!m.error&&!m.copy&&!m.hit)){
     note+=' 有本轮补入的附件未能关联，请逐份核对后勾选。';warning=true
    }
    if(pool.some(m=>m.error)){note+=' 部分候选无法读取。';warning=true}
@@ -215,7 +238,7 @@ async function start(pic,files,asSample=false){
    let msg=note||(count?(choices.size?'已保留手动调整，共选中 ':'自动选中 ')+count+' 份。请核对聊天位置和附件版本。':'没有找到可靠匹配。请检查截图，必要时手动加入原件。')
    status(msg+skipped,warning||!!skipped||!count)
   }finally{captured.close()}
- }catch{if(id===seq)status('无法完成匹配，可在下方手动核对文件。',true)}
+ }catch{if(id===seq){keepPicks();restoreChoices();status('位置识别未完成，请对照长图检查附件。',true)}}
  finally{if(id===seq){busy=false;ready=true;$('bar').hidden=true;render()}}
 }
 function example(what){
@@ -256,13 +279,7 @@ $('pickFiles').onclick=()=>$('filesPicker').click()
 $('folder').onclick=()=>$('dirPicker').click()
 $('shotPicker').onchange=e=>{acceptShot(e.target.files[0]);e.target.value=''}
 for(const id of ['filesPicker','dirPicker'])$(id).onchange=e=>{acceptFiles([...e.target.files],id==='dirPicker');e.target.value=''}
-document.addEventListener('paste',e=>{
- const a=Array.from(e.clipboardData.files)
- if(!a.length)return
- e.preventDefault()
- if(a.length===1&&shotType(a[0]))acceptShot(a[0])
- else acceptFiles(a)
-})
+document.addEventListener('paste',pasteBatch)
 for(const id of ['left','right']){
  const node=$(id)
  node.ondragover=e=>{e.preventDefault();node.classList.add('over')}

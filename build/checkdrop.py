@@ -27,8 +27,8 @@ ol{padding-left:1.5em;margin:8px 0}li{margin-bottom:5px;font-size:14px}
 @media(max-width:830px){main{grid-template-columns:1fr}section{padding:15px}header{flex-wrap:wrap}h1{font-size:20px}}
 </style>
 <header><h1>随附　/　试一次多文件粘贴</h1><small class="badge">仅在此页检查，不会上传</small></header>
-<main><section><h2>模拟聊天</h2><p>想试滚动截图时，在随附中选「练习原件」文件夹，回到这里按 <code>Ctrl + Alt + X</code>。只框绿框内部，慢慢向上滚到第一条，再按 <code>F8</code>。</p><div id="chat" class="area"><img id="preview" alt="示例聊天" draggable="false"></div><small>这是虚构订单。截图后请检查第一句和最后一句是否完整，是否带上 B 版图纸和验收要求。</small></section>
-<section><h2>本地接收区</h2><ol><li>打开随附，点「试用模拟订单」，也可选「图纸、PDF 和用料清单」。</li><li>点「全部复制」。基础示例有 3 份，含用料清单的示例有 5 份。</li><li>回到本页按 <code>Ctrl + V</code>，或用随附的「按住拖出」把文件拖到下方。</li></ol>
+<main><section><h2>模拟聊天</h2><p>想试滚动截图时，在「练习原件」中只复制导轨座-B.png 和验收要求.pdf，回到这里按 <code>Ctrl + Alt + B</code>。只框绿框内部，慢慢向上滚到第一条，再按 <code>F8</code>。</p><div id="chat" class="area"><img id="preview" alt="示例聊天" draggable="false"></div><small>这是虚构订单。此页不在微信里，完成后请手动点「全部复制（3）」。浏览器缩放可能会改变截图像素。</small></section>
+<section><h2>本地接收区</h2><ol><li>打开随附，选择「练习聊天长图.png」，在「练习原件」文件夹里全选并复制，再回到随附点「粘贴附件」。</li><li>点「全部复制（5）」。也可直接使用内置的「图纸、PDF 和用料清单」示例。</li><li>回到本页按 <code>Ctrl + V</code>，或用随附的「按住拖出」把文件拖到下方。</li></ol>
 <div id="drop" class="drop" tabindex="0"><b>一次粘贴或拖入整批文件</b><br><small>聊天长图、图纸、验收 PDF、用料清单（可选）</small></div>
 <div id="result" role="status">等待粘贴或拖入…</div><ul id="files"></ul>
 <p><button id="reset">清空接收区</button></p>
@@ -49,7 +49,7 @@ async function includesChat(file,source){
  let pic
  try{
   const raw=await file.slice(0,24).arrayBuffer(),v=new DataView(raw)
-  if(v.getUint32(16)<w||v.getUint32(16)>w*2||v.getUint32(20)!==h)return false
+  if(v.getUint32(16)<w||v.getUint32(16)>w*2||v.getUint32(20)<h||v.getUint32(20)>2*h)return false
   pic=await createImageBitmap(file)
   const c=document.createElement('canvas')
   c.width=w;c.height=h
