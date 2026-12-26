@@ -1,4 +1,10 @@
-# 随附 SuiFu
+<h1 align="center">随附 SuiFu</h1>
+
+<p align="center">
+  <img src="docs/chatgpt-dog.png" width="192" alt="一只系着花纹方巾的黑白小狗，拿着手机微笑">
+</p>
+
+<p align="center"><strong>嘿，chatgpt，chatgpt，帮我和客户对接一下</strong></p>
 
 **在微信里点两处，在 AI 对话框里粘贴一次。** 随附 0.7.1 是一个约 210 KB 的 Windows 快捷键工具。没有主窗口、任务栏按钮、常驻的工具条或托盘菜单。
 
