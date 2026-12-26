@@ -1,6 +1,18 @@
 # 随附下载
 
-[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.7.0 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.0) · [使用说明](https://github.com/XXXia-art/SuiFu/blob/v0.7.0/build/guide.txt)
+[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.7.1 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.1) · [使用说明](https://github.com/XXXia-art/SuiFu/blob/v0.7.1/build/guide.txt)
+
+## v0.7.1 · 微信消息区兼容修复版
+
+**[下载 SuiFu-0.7.1-Windows-x64.zip（约 154 KiB）](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.7.1/SuiFu-0.7.1-Windows-x64.zip)**
+
+如果没有自动开始下载，打开[压缩包文件页](v0.7.1/SuiFu-0.7.1-Windows-x64.zip)，点右上角的 **Download raw file**。[查看 SHA-256 校验值](v0.7.1/SHA256SUMS.txt)
+
+1. 如果 0.7 正在后台运行，先双击旧版 **SuiFu.exe** 退出。将新版全部解压到单独文件夹，双击其中的 **SuiFu.exe**。后台运行时没有主窗口或托盘图标。
+2. 在 Windows 微信中，把鼠标放在右侧两条消息之间，按 **Ctrl + Alt + L**。点选起点，滚动，再点终点。支持深色和浅色布局。
+3. 若提示「仅复制长图」，要带上附件时先在同一聊天中多选附件并复制，退出多选，再按 **Ctrl + Alt + B**，重新点选两条线。核对蓝勾旁的附件数后，在 AI 输入框按 **Ctrl + V**。
+
+本版适用于 Windows 10 / 11 x64 和 .NET Framework 4.8。试用版未签名。已通过模拟测试，真实微信和 AI 客户端的兼容性仍待实机验证。
 
 ## v0.7.0 · 快捷键版
 
