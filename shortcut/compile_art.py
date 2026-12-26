@@ -1,8 +1,8 @@
-"""Compile the two-line island icon and page numerals into Windows resources.
+"""Compile the leather pocket icon and page numerals into Windows resources.
 Run only to refresh the committed ICO and digit coverage masks. Standard builds
 are offline and never need a browser, Node or system fonts beyond Windows."""
 from pathlib import Path as P
-import os,struct,base64
+import os,struct,base64,json
 from playwright.sync_api import sync_playwright
 os.chdir(P(__file__).resolve().parents[1])
 with sync_playwright() as pw:
@@ -18,49 +18,25 @@ with sync_playwright() as pw:
     glyphs=base64.b64decode(masks)
     assert len(glyphs)==8640 and max(glyphs)>230
     P('shortcut/numerals.bin').write_bytes(glyphs)
+    # Render the same physical pieces as the desktop program. Leave the variable
+    # count off the icon and give the slip extra room at tray sizes.
+    art={f.stem:base64.b64encode(f.read_bytes()).decode() for f in sorted(P('shortcut/art').glob('*.png'))}
+    p.add_script_tag(content=P('demo/leather.js').read_text().replace('@@POUCH@@',json.dumps(art)))
+    p.evaluate("async()=>{await materials}")
     frames=[]
     for size in [16,20,24,32,40,48,64,128,256,512]:
         data=p.evaluate("""size=>{
-         const raw=document.createElement('canvas')
-         const n=raw.width=raw.height=1024,g=raw.getContext('2d')
-         g.scale(n/512,n/512)
-         const superellipse=(off)=>{
-           const r=256-off,p=new Path2D(),f=x=>Math.sign(x)*Math.pow(Math.abs(x),.44)
-           for(let i=0;i<=512;i++){
-             const a=i/512*2*Math.PI,x=256+r*f(Math.cos(a)),y=256+r*f(Math.sin(a))
-             if(i===0)p.moveTo(x,y);else p.lineTo(x,y)
-           }
-           p.closePath();return p
-         }
-         const layer=(x,y,r,c)=>{
-           const d=g.createRadialGradient(x,y,0,x,y,r)
-           d.addColorStop(0,c);d.addColorStop(1,c.slice(0,7)+'00')
-           g.fillStyle=d;g.fillRect(0,0,512,512)
-         }
-         const body=superellipse(21)
-         g.fillStyle='#0f1013';g.shadowColor='#070b2340';g.shadowOffsetY=13;g.shadowBlur=21;g.fill(body)
-         g.shadowBlur=g.shadowOffsetY=0;g.shadowColor='transparent';g.save();g.clip(body)
-         const bg=g.createLinearGradient(95,24,280,488)
-         bg.addColorStop(0,'#303237');bg.addColorStop(.66,'#101114');bg.addColorStop(1,'#070709')
-         g.fillStyle=bg;g.fillRect(0,0,512,512)
-         layer(64,40,350,'#dae6ff10');layer(450,485,320,'#869dff0f')
-         g.lineWidth=10;g.strokeStyle='#ffffff1f';g.stroke(body)
-         g.lineWidth=2;g.strokeStyle='#ffffff26';g.stroke(superellipse(27))
-         const b=size<=24
-         g.lineCap='round'
-         function line(y,x1,x2,c,dot,ring){
-           g.fillStyle=g.strokeStyle=c;g.lineWidth=b?37:30
-           g.beginPath();g.moveTo(x1,y);g.lineTo(x2,y);g.stroke()
-           g.beginPath();g.arc(dot,y,ring?38:51,0,Math.PI*2)
-           if(ring){g.lineWidth=b?32:26;g.stroke()}else g.fill()
-         }
-         line(186,141,402,'#60e5c5',150,false)
-         line(326,110,322,'#9daaff',362,true)
-         g.restore()
-         let out=document.createElement('canvas');out.width=out.height=size
-         const ctx=out.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
-         ctx.drawImage(raw,0,0,size,size)
-         return out.toDataURL().split(',')[1]
+          const src=document.createElement('canvas'),out=document.createElement('canvas')
+          const item=dimensions('loaded',['chat.png'])
+          item.w=136;item.slots[0].left=30;item.slots[0].rise=size<32?55:49
+          item.stud='plus';item.caption=''
+          paintPocket(src,item,item,1,4,size<48?1.22:1.07)
+          out.width=out.height=size
+          const c=out.getContext('2d')
+          c.imageSmoothingEnabled=true;c.imageSmoothingQuality='high'
+          const dim=size<32?141:155
+          c.drawImage(src,(560-68-dim/2)*4,(232-65-dim/2-2)*4,dim*4,dim*4,0,0,size,size)
+          return out.toDataURL().split(',')[1]
         }""",size)
         png=base64.b64decode(data)
         if size==512:P('docs/icon.png').write_bytes(png)

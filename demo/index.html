@@ -3,44 +3,51 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>随附  ·  选一段聊天，带上原件</title>
+<title>随附 · 伸缩文件袋</title>
 <style>@@STYLE@@</style>
-<div id="wall" aria-hidden="true">
- <svg width="100%" height="100%" viewBox="0 0 1500 1000" preserveAspectRatio="xMidYMid slice">
-  <defs>
-   <linearGradient id="sky" x1="0" x2=".72" y2="1"><stop stop-color="#c6c6ed"/><stop offset=".42" stop-color="#fce6de"/><stop offset=".9" stop-color="#f4bfaa"/></linearGradient>
-   <linearGradient id="b" x2=".48" y2="1"><stop stop-color="#f0dedf"/><stop offset=".41" stop-color="#aca8e8"/><stop offset="1" stop-color="#6661bf"/></linearGradient>
-   <linearGradient id="c" x1=".09" y1=".2" x2=".53" y2="1"><stop stop-color="#fdf3e9"/><stop offset=".32" stop-color="#e0d1ec"/><stop offset=".73" stop-color="#8883db"/><stop offset="1" stop-color="#4648aa"/></linearGradient>
-   <linearGradient id="d" x1="0" y1=".3" x2=".8" y2=".6"><stop stop-color="#575abd"/><stop offset=".32" stop-color="#9189db"/><stop offset=".74" stop-color="#ffc5c0"/><stop offset="1" stop-color="#ffecce"/></linearGradient>
-   <linearGradient id="e" x2=".56" y2="1"><stop stop-color="#b4c9f7"/><stop offset=".47" stop-color="#7d81d6"/><stop offset="1" stop-color="#5652b0"/></linearGradient>
-   <linearGradient id="f" x2="1" y2=".17"><stop stop-color="#9797e7"/><stop offset="1" stop-color="#39358e"/></linearGradient>
-  </defs>
-  <rect width="1500" height="1000" fill="url(#sky)"/>
-  <path d="M-200 63 C345 113 568 514 1220 389 Q1386 351 1659 125V1200 H-200Z" fill="url(#b)"/>
-  <path d="M1640 -125 C1384 222 1237 423 876 485 C350 575 392 185 -164 205 V1200 H1640Z" fill="url(#c)"/>
-  <path d="M-290 361 C65 330 250 643 548 643 C893 643 1170 450 1590 65 V1260 H-290Z" fill="url(#d)"/>
-  <path d="M-10 390 C220 507 354 733 588 750 C1004 772 1104 351 1592 299 V1290 H-10Z" fill="url(#e)"/>
-  <path d="M-180 552 C482 640 377 1010 1029 729 C1295 611 1206 371 1768 332 V1200 H-180Z" fill="url(#f)"/>
-  <path d="M840 1180 C1356 914 1320 484 1790 363 V1200Z" fill="url(#e)"/>
- </svg>
-</div>
-<aside id="island" aria-label="随附快捷设置">
- <div class="top">
-  <button id="head" aria-expanded="false" aria-controls="preferences" title="展开设置，拖动可移动">
-   <svg viewBox="0 0 22 22" aria-hidden="true"><path d="M4 6.5H20" stroke="#60e5c5"/><circle cx="4" cy="6.5" r="3.5" fill="#60e5c5"/><path d="M1.5 15.5H14.5" stroke="#9daaff"/><circle cx="17.5" cy="15.5" r="2.5" stroke="#9daaff" stroke-width="2"/></svg>
-   随附<svg class="chevron" viewBox="0 0 8 6" aria-hidden="true"><path d="m1 1 3 3 3-3"/></svg>
-  </button>
-  <span id="state">已启用</span>
-  <button role="switch" aria-label="启用截取快捷键" aria-checked="true" id="power"></button>
- </div>
+<body data-scene="@@SCENE@@">
+<div id="wall" aria-hidden="true"></div>
+<header id="mast">
+ <div><strong>随附</strong><i>/</i>SuiFu</div>
+ <button id="sceneSwitch"><span>微信选段演示</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h12m-5-5 5 5-5 5"/></svg></button>
+</header>
+<section id="showroom" aria-label="伸缩文件袋">
+ <div id="display"></div>
+ <nav id="cases" aria-label="选择文件袋状态">
+  <button data-case="empty">空袋</button>
+  <button data-case="1">1 项</button>
+  <button data-case="3">3 项</button>
+  <button data-case="5">5 项</button>
+  <button data-case="11">11 项</button>
+  <button data-case="sealed">已复制</button>
+  <button data-case="settings">设置</button>
+ </nav>
+ <p id="studioNote" aria-live="polite"></p>
+ <p id="offline">离线演示 · 仅使用示例文件，不读取剪贴板</p>
+</section>
+<aside id="island" aria-label="随附文件袋">
+ <canvas id="art" width="1180" height="528" aria-hidden="true"></canvas>
+ <button id="head" aria-expanded="false" aria-controls="preferences" aria-label="展开随附设置"></button>
+ <div id="slots"></div>
  <div id="preferences" hidden>
-  <div class="row"><span>截取快捷键</span><button id="edit" aria-label="录入新的截取快捷键"></button></div>
-  <p id="tip" role="status">有附件时自动一起复制</p>
-  <div class="bottom"><button id="defaults">恢复默认</button><button id="minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 10V14H14V10M8 2V10M5 7L8 10L11 7"/></svg>收起到托盘</button><button id="quit" title="退出随附" aria-label="退出随附"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.6A6 6 0 1 0 11 3.6M8 1.5V8"/></svg></button></div>
+   <div class="top"><strong>随附</strong><span id="state">已启用</span>
+    <button role="switch" aria-label="启用截取快捷键" aria-checked="true" id="power"></button>
+   </div>
+   <div class="row"><span>截取快捷键</span><button id="edit" aria-label="录入新的截取快捷键"></button></div>
+   <div class="bottom"><p id="tip" role="status">有附件时自动一起复制</p><button id="defaults">恢复默认</button></div>
  </div>
- <div class="bubble" id="status" role="status" aria-live="polite" hidden>
-   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 12 5 5L20 6"/></svg><span></span>
+ <div id="toolTabs" hidden>
+    <button id="minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 10V14H14V10M8 2V10M5 7L8 10L11 7"/></svg>收起到托盘</button>
+    <i></i><button id="quit" title="退出随附">退出</button>
  </div>
+ <div id="pager" hidden>
+   <button id="prev" aria-label="上一页"><svg viewBox="0 0 16 16"><path d="m10 3-5 5 5 5"/></svg></button>
+   <span id="pg"></span>
+   <button id="next" aria-label="下一页"><svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button>
+ </div>
+ <section id="warn" hidden><strong>请检查选段</strong><span></span></section>
+ <button id="stud" aria-label="再次复制"></button>
+ <div id="status" role="status" aria-live="polite" hidden></div>
 </aside>
 <button id="tray" hidden>显示随附</button>
 <main>

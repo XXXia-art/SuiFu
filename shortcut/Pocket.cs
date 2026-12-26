@@ -1,0 +1,91 @@
+using System;
+using System.IO;
+using System.Security.Cryptography;
+using System.Linq;
+
+namespace SuiFu {
+    // Only labels, exact Outbox paths and digests survive the handoff. No
+    // clipboard inspection, directory scan, shell thumbnailer or photo decode.
+    internal sealed class PocketBatch {
+        readonly string[] paths;
+        readonly long[] lengths;
+        readonly byte[][] hashes;
+        public int Count {get{return paths.Length;}}
+        public int Pages {get{return Math.Max(1,(Count+2)/4);}}
+        public string Name(int index){return Path.GetFileName(paths[index]);}
+        public string Kind(int index){return KindOf(index,paths[index]);}
+        public static string KindOf(int index,string name){
+            if(index==0)return "chat";
+            if(Formats.Picture(name))return "image";
+            switch(Formats.Extension(name)){
+                case "doc":case "docx":case "odt":case "rtf":return "word";
+                case "xls":case "xlsx":case "ods":case "csv":case "tsv":return "sheet";
+                case "ppt":case "pptx":case "odp":return "slides";
+                case "pdf":return "pdf";
+                case "zip":case "rar":case "7z":return "archive";
+                case "mp4":case "mov":case "m4v":return "video";
+                case "mp3":case "m4a":case "wav":case "flac":case "ogg":case "aac":return "audio";
+            }
+            return Formats.Drawings.Split(' ').Contains(Formats.Extension(name))?"cad":"document";
+        }
+        public int[] Visible(int page){
+            if(page<0||page>=Pages)throw new ArgumentOutOfRangeException("page");
+            // Keep the long chat pinned to the left on every page.
+            int first=page*4+1;
+            return new[]{0}.Concat(Enumerable.Range(first,Math.Min(4,Count-first))).ToArray();
+        }
+        public static int Width(int shown){
+            switch(shown){
+                case 1:return 164;
+                case 2:return 244;
+                case 3:return 324;
+                case 4:return 420;
+                case 5:return 532;
+                default:throw new ArgumentOutOfRangeException("shown");
+            }
+        }
+        public static double Step(int shown){return shown==5?97:shown==4?94:93;}
+        public static double Left(int shown,int slot){
+            return (Width(shown)-76-(shown-1)*Step(shown))*.5+slot*Step(shown);
+        }
+        PocketBatch(Delivery job,string[] saved){
+            paths=(string[])saved.Clone();
+            lengths=job.Files.Select(f=>f.Bytes.LongLength).ToArray();
+            using(var sha=SHA256.Create())hashes=job.Files.Select(f=>sha.ComputeHash(f.Bytes)).ToArray();
+        }
+        public static PocketBatch Prepare(Delivery job,string[] saved){
+            if(!job.Complete||!job.SavedExactly(saved))return null;
+            return new PocketBatch(job,saved);
+        }
+        // Keep these handles until the explicit copy command has either
+        // verified the OS clipboard or failed. A modified batch is rejected
+        // even if someone replaced a file with another of the same size.
+        internal sealed class Lease:IDisposable {
+            readonly FileStream[] handles;
+            internal Lease(int count){handles=new FileStream[count];}
+            internal Stream Open(int i,string path){
+                return handles[i]=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
+            }
+            public void Dispose(){foreach(var file in handles)file?.Dispose();}
+        }
+        public Lease Verify(){
+            var lease=new Lease(Count);
+            try{
+                using(var sha=SHA256.Create()){
+                    for(int i=0;i<Count;i++){
+                        var fi=new FileInfo(paths[i]);
+                        if(!fi.Exists||fi.Length!=lengths[i]||
+                           ((fi.Attributes|fi.Directory.Attributes)&FileAttributes.ReparsePoint)!=0)
+                            return null;
+                        if(!sha.ComputeHash(lease.Open(i,paths[i])).SequenceEqual(hashes[i]))return null;
+                    }
+                }
+                var valid=lease;lease=null;return valid;
+            }catch(IOException){return null;}
+             catch(UnauthorizedAccessException){return null;}
+             catch(System.Security.SecurityException){return null;}
+            finally{lease?.Dispose();}
+        }
+        public string[] Paths(){return (string[])paths.Clone();}
+    }
+}

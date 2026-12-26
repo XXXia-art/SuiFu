@@ -55,40 +55,13 @@ function go(n){
  syncIsland()
  draw()
 }
-function reset(keep=false,off=false){
+function reset(keep=false,off=false,keepSettings=false){
  version++;run=false;hover=null;press=null;anchor=null;packed=[];last=null
- hideNotice();$('export').removeAttribute('src');$('attachments').replaceChildren()
+ if(!keepSettings)hideNotice()
+ $('export').removeAttribute('src');$('attachments').replaceChildren()
  if(!keep){port.scrollTop=Math.max(0,Math.round(482*scale-height*.37));scrollLock=port.scrollTop}
  y=keep?at(port.getBoundingClientRect().top+height*.45):482
  go(off||!active||closed?-1:0)
-}
-function hideNotice(){
- waitFlag++;$('status').hidden=true;shell.classList.remove('reporting')
- if(document.body.dataset.step)syncIsland()
-}
-const ease=x=>1-(1-clamp(x,0,1))**3
-function report(text,kind){
- const el=$('status')
- el.classList.toggle('warning',kind==='warn')
- el.querySelector('path').setAttribute('d',kind==='warn'?'M12 2a10 10 0 1 0 .01 0M12 7v6m0 4v.1':'m4 12 5 5L20 6')
- el.querySelector('span').textContent=text
- shell.hidden=false;el.hidden=false;el.style.opacity='1';expand(false)
- shell.classList.add('reporting')
- shell.style.setProperty('--notice',Math.max(150,Math.ceil(el.querySelector('span').scrollWidth)+70)+'px')
- constrain();syncIsland()
-}
-function notice(text,kind='done',duration=1900){
- const stamp=++waitFlag
- report(text,kind)
- const begin=performance.now()
- function show(t){
-  if(stamp!==waitFlag)return
-  const elapsed=t-begin
-  if(elapsed>=duration){hideNotice();return}
-  if(!reduce.matches)$('status').style.opacity=Math.min(ease((elapsed+12)/155),ease((duration-elapsed)/160))
-  requestAnimationFrame(show)
- }
- show(begin)
 }
 function exportImage(lo,hi,selected){
  const frame=document.createElement('canvas')
@@ -244,12 +217,13 @@ async function play(){
  if(!good())return
  await pause(920);if(!good())return
  pick(1176)
- await pause(1340);if(!good())return
+ await pause(2500);if(!good())return
  run=false;receive()
 }
 $('play').onclick=play
-image.onload=()=>{
- resize();reset()
+async function readyPreview(){
+ await Promise.all([materials,image.decode(),document.fonts.ready])
+ resize();reset();if(isStudio())studioCase('3')
  document.documentElement.dataset.ready='true'
 }
 image.src='data:image/png;base64,'+sample['含清单订单.png']

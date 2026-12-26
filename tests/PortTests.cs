@@ -13,6 +13,8 @@ namespace System.Windows.Forms {
         protected virtual CreateParams CreateParams=>new CreateParams();
         protected virtual void WndProc(ref Message m){}
         public IntPtr ParentOfHandle=>CreateParams.Parent;
+        public bool InvokeRequired=>false;
+        public object Invoke(Delegate action)=>action.DynamicInvoke();
         public void Press(int id){
             var m=new Message{Msg=0x312,WParam=(IntPtr)id};WndProc(ref m);
         }
@@ -165,10 +167,33 @@ static class PortTests {
             Must(ui.Receipts==1&&!Feedback.Current.Alert&&Feedback.Current.Text.Contains("2 份附件"),"missing verified receipt "+Feedback.Current.Text);
             Must(FileClipboard.Copies.Count==1&&FileClipboard.Copies[0].Select(Path.GetFileName).SequenceEqual(new[]{
                 "01_聊天记录.png","02_导轨座-B.png","03_验收要求.pdf"}),"wrong published set");
-            Begin(0);LineOverlay.Current.Pick(20);LineOverlay.Current.Pick(247);WaitForReceipt();
+            var active=port.Last;
+            Must(active!=null&&port.IsCurrent(active)&&active.Count==3&&active.Pages==1&&
+                 active.Visible(0).Select(i=>active.Kind(i)).SequenceEqual(new[]{"chat","image","pdf"}),"wrong pocket contents");
+            bool Retry(PocketBatch batch,bool conflict=false){
+                var copy=port.CopyAgain(batch);
+                if(conflict)Win.seq++;
+                loop.Until(()=>copy.IsCompleted);
+                return copy.GetAwaiter().GetResult();
+            }
+            var saved=active.Paths();
+            Must(Retry(active)&&FileClipboard.Copies.Count==2&&FileClipboard.Copies[1].SequenceEqual(saved),"button changed the selection");
+            FileClipboard.Copies.RemoveAt(1); // keep legacy automatic-copy assertions independent
+            Must(!Retry(active,true)&&FileClipboard.Copies.Count==1,"recopy overwrote newer clipboard");
+            saved[0]="injected.png";
+            Must(active.Name(0)=="01_聊天记录.png","replaceable paths");
+            var bytes=File.ReadAllBytes(saved[1]);
+            bytes[45]^=3; File.WriteAllBytes(saved[1],bytes);
+            Must(!Retry(active)&&FileClipboard.Copies.Count==1,"same-size replacement copied");
+            File.Delete(saved[2]);Must(!Retry(active),"missing attachment copied");
+            Console.WriteLine("PASS pocket button, one verified set, file identity, deleted and changed material, guarded clipboard.");
+            Begin(0);Must(!port.IsCurrent(active)&&!Retry(active),"recalled a prior selection");
+            LineOverlay.Current.Pick(20);LineOverlay.Current.Pick(247);WaitForReceipt();
+            Must(port.Last!=null&&port.Last.Count==1&&port.Last.Kind(0)=="chat"&&!Retry(active),"stale badge after one screenshot");
             Must(Feedback.Current.Text.Contains("已复制长图")&&FileClipboard.Copies.Count==2&&FileClipboard.Copies[1].Length==1,"old files leaked");
             Begin(0);LineOverlay.Current.Pick(20);LineOverlay.Current.Pick(304);WaitForReceipt();
             Must(Feedback.Current.Alert&&FileClipboard.Copies.Count==2&&Directory.Exists(Path.Combine(home,"Review")),"partial set published");
+            Must(port.Last==null,"partial result in pocket");
             Begin(0);LineOverlay.Current.Pick(20);Win.seq++;LineOverlay.Current.Pick(247);WaitForReceipt();
             Must(Feedback.Current.Alert&&Feedback.Current.Text.Contains("剪贴板")&&FileClipboard.Copies.Count==2,"intervening user copy lost");
             Win.front=12;port.Press(414);WaitForReceipt();
@@ -187,11 +212,20 @@ static class PortTests {
                 if(change)Win.seq++;
                 LineOverlay.Current.Pick(505);WaitForReceipt();
             }
+            // The click can originate outside WeChat. The fallback must use
+            // the cursor after it has moved into the conversation.
+            Cursor.Position=new Point(1810,121);
+            port.CaptureFromButton();Cursor.Position=new Point(641,277);
+            loop.Until(()=>LineOverlay.Visible);
+            Must(!ui.Visible&&Win.KeysHeld.Contains(411),"button failed to enter the visual fallback");
+            port.Press(411);loop.Until(()=>!LineOverlay.Visible&&ui.Visible);
+            Must(FileClipboard.Copies.Count==2&&!Win.KeysHeld.Contains(411),"visual fallback cancel did not release");
             EmptyTree(414);
             var screenshot=FileClipboard.Copies.Last();
             Must(Feedback.Current.Alert&&Feedback.Current.Text.Contains("仅复制长图")&&
                  FileClipboard.Copies.Count==3&&screenshot.Length==1&&FilesIn.ExplicitReads==0,
                  "claimed files with no provider: "+Feedback.Current.Text);
+            Must(port.Last==null,"unverified screenshot shown as a complete batch");
             Must(Win.Written.SequenceEqual(Win.px.Skip(585*Win.w).Take(455*Win.w)),
                  "dark client leaked other contacts or altered crop");
             EmptyTree(414,true);
@@ -217,7 +251,11 @@ static class PortTests {
             Must(SpinWait.SpinUntil(()=>!ChatPane.LookupActive,TimeSpan.FromSeconds(3)),"provider slot not released");
             Console.WriteLine("PASS unresponsive provider: no extra UIA worker and screenshot only after timeout.");
             LayoutTests.Image=null;LayoutTests.Client=Rectangle.Empty;Cursor.Position=new Point(155,155);
-            Begin(0);LineOverlay.Current.Pick(45);port.Shutdown();loop.Until(()=>Application.Exited);
+            Win.at=0;Win.Refresh();
+            Win.Chat.Add(new AutomationElement{ControlType=ControlType.List,Name="消息",BoundingRectangle=new Rectangle(0,0,Win.w,Win.view)});
+            port.CaptureFromButton();loop.Until(()=>LineOverlay.Visible);
+            Must(!ui.Visible&&Win.KeysHeld.Contains(411),"plus did not open selection");
+            LineOverlay.Current.Pick(45);port.Shutdown();loop.Until(()=>Application.Exited);
             Must(!LineOverlay.Visible&&Feedback.Current==null&&Win.KeysHeld.Count==0&&FileClipboard.Copies.Count==5,"exit leaked resources");
             Console.WriteLine("PASS actual shortcut dispatch with simulated Windows. Message-only idle port, no toolbar, Esc, receipt, missing card, clipboard conflict, cross-app guard, clean exit.");
         }finally{On=false;SynchronizationContext.SetSynchronizationContext(before);}

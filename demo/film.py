@@ -1,105 +1,101 @@
-"""Record the offline sample. No machine, user or WeChat data are recorded."""
+"""Render a silent demonstration using the same layered art as the preview.
+The three numbered cases share an anchor, scale and lighting.
+"""
 from pathlib import Path
-import os,sys,subprocess
-root=Path(__file__).resolve().parents[1]
-sys.path.insert(0,str(root/'tests'))
-from ui import url,site
+import os,base64,subprocess,sys
 from playwright.sync_api import sync_playwright
+root=Path(__file__).resolve().parents[1]
+os.chdir(root)
 
-# Animation targets exact source rows on the same 724 x 1526 simulated conversation.
-scene="""t=>{
- const tween=(a,b)=>{let s=clamp((t-a)/(b-a),0,1);return s*s*(3-2*s)}
- if(t<.001){
-    document.body.classList.add('film')
-    port.scrollTop=Math.max(0,482*scale-height*.485)
-    go(-1);$('caption').textContent='虚构对话'
-    window.startPosition=port.scrollTop
-    window.endPosition=Math.round(Math.min(image.clientHeight-height,1176*scale-height*.82))
+setup="""()=>{
+ const output=document.createElement('canvas'), layer=document.createElement('canvas')
+ const w=output.width=1536,h=output.height=1024,g=output.getContext('2d',{alpha:false})
+ const configs=['idle',1,3,5,'sealed','idle'].map(k=>Number.isInteger(k)?dimensions('loaded',exampleItems.slice(0,k)):dimensions(k))
+ const anchors=[0,1.24,3.96,6.58,9.43,12.54]
+ const labels=[['01','仅长图','保留聊天里的上下文'],['02','两个附件','长图、PDF 和表格'],['03','四个附件','原件按出现顺序排列']]
+ const family='"Microsoft YaHei UI","PingFang SC","Noto Sans CJK SC",sans-serif'
+ const wall=g.createRadialGradient(820,508,30,812,509,1005)
+ wall.addColorStop(0,'#fff1c7');wall.addColorStop(1,'#fff8e9')
+ g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high'
+ function words(s,x,y,size,color,weight=650,align='left'){
+    g.font=weight+' '+size+'px '+family
+    g.textAlign=align;g.fillStyle=color;g.fillText(s,x,y)
  }
- if(t<4){
-   const level=ease(tween(.55,1.0))*(1-ease(tween(3.25,3.7)))
-   const reveal=ease(tween(.68,1.01))*(1-tween(3.22,3.39))
-   if(t>.55&&t<3.70&&prefs.hidden)expand(true)
-   if(t>1.62&&t<2.82&&!listening)record()
-   if(t>2.82&&listening)syncKeys()
-   if(t>=3.7&&!prefs.hidden)expand(false)
-   shell.style.width=(150+166*level)+'px'
-   shell.style.height=(44+128*level)+'px'
-   prefs.style.opacity=$('state').style.opacity=reveal
-   head.style.background=t>.34&&t<.66||t>3.14&&t<3.32?'#ffffff16':'transparent'
-   $('edit').style.boxShadow=t>1.42&&t<1.66?'inset 0 0 0 1px #60e5c5':'none'
-   return
- }
- t-=4
- if(!window.startedDemo){
-   window.startedDemo=true
-   shell.style.removeProperty('height');shell.style.removeProperty('width')
-   prefs.style.removeProperty('opacity');$('state').style.removeProperty('opacity')
-   $('steps').querySelector('li').lastChild.textContent='在消息之间点一下'
- }
- document.querySelector('footer span+span').classList.toggle('hit',t>.46&&t<1.06)
- if(t>=.65&&t<2.38){
-    if(stage<0){run=true;triggered=true;go(0)}
-    const p=tween(.7,1.95)
-    y=342+140*p
-    press=t>2.2&&t<2.36?{}:null
-    draw()
- }
- if(t>=2.38&&t<6.18){
-    if(stage===0){press=null;pick(482)}
-    let s=tween(2.52,3.09),scroll=tween(3.15,5.15),finish=tween(4.77,5.43)
-    port.scrollTop=startPosition+(endPosition-startPosition)*scroll
-    let page=482+132*s+(endPosition-startPosition)*scroll/scale
-    y=page+(1176-page)*finish
-    press=t>6&&t<6.16?{}:null
-    draw()
- }
- if(t>=6.18&&t<7.94){
-   if(stage===1){press=null;pick(1176);hideNotice();report('已复制长图和 2 份附件','done')}
-   const badge=$('status')
-   shell.style.width=(150+(parseFloat(shell.style.getPropertyValue('--notice'))-150)*ease(tween(6.18,6.50))*(1-ease(tween(7.67,7.93))))+'px'
-   badge.hidden=false
-   badge.style.opacity=Math.min(tween(6.18,6.30),1-tween(7.43,7.83))
-   $('steps').classList.toggle('hit',t>7.47&&t<7.94)
- }
- if(t>=7.94){
-    if(stage===2){shell.style.removeProperty('width');run=false;$('steps').classList.remove('hit');receive()}
-    let n=tween(7.94,8.25)
-    $('received').style.opacity=n
-    $('received').style.transform='translateY('+(1-n)*10+'px)'
+ const navy='#0d244c'
+ const smooth=u=>{const p=clamp(u,0,1);return p*p*p*(10-15*p+6*p*p)}
+ const stretch=(a,b,v)=>smooth((v-a)/(b-a))
+ window.sampleFrame=(t,proof=false)=>{
+   g.fillStyle=wall;g.fillRect(0,0,w,h)
+   words('随附  /  SuiFu',62,76,38,navy)
+   words('伸缩文件袋',1474,76,38,navy,650,'right')
+   g.fillStyle='#d0bda3';g.fillRect(54,106,1428,2)
+   let scene=0
+   for(let i=1;i<anchors.length;i++)if(t>=anchors[i])scene=i
+   const layout=configs[scene],old=configs[Math.max(0,scene-1)]
+   const dt=t-anchors[scene],u=scene===0?1:clamp(dt/(scene===4?.74:scene===5?.52:.85),0,1)
+   const focus=stretch(1.01,2.24,t)*(1-stretch(9.68,10.78,t))
+   const zoom=mixSize(3.62,1.998,focus)
+   const right=mixSize(768+178*zoom*.5,1432,focus)
+   const bottom=mixSize(621,670,focus)
+   const press=1-.09*(stretch(1.01,1.185,t)-stretch(1.185,1.38,t))
+   paintPocket(layer,layout,old,u,4,press)
+   g.drawImage(layer,right-560*zoom,bottom-232*zoom,590*zoom,264*zoom)
+   for(let i=0;i<3;i++){
+      const [num,title,note]=labels[i],start=anchors[i+1],end=anchors[i+2]
+      const fade=stretch(start+.22,start+.79,t)*(1-stretch(end-.25,end+.10,t))
+      if(!fade)continue
+      g.save();g.globalAlpha=fade;g.translate(74,(1-fade)*14)
+      words(num,0,506,32,navy,600)
+      words(title,63,506,47,navy)
+      words(note,0,564,26,'#38445d',480)
+      g.restore()
+   }
+   const intro=1-stretch(.91,1.30,t)+stretch(12.73,13.41,t)
+   const outro=stretch(10.15,10.87,t)*(1-stretch(12.21,12.61,t))
+   g.save()
+   if(intro>0){
+      g.globalAlpha=intro;words('在微信里点两处，选一段聊天',768,791,31,navy,550,'center')
+   }else if(outro>0){
+      g.globalAlpha=outro;words('到 AI 对话框按 Ctrl + V，一次粘贴',768,791,31,navy,550,'center')
+   }
+   g.restore()
+   return (proof?output.toDataURL():output.toDataURL('image/jpeg',.98)).split(',')[1]
  }
 }"""
-def record(p):
-    p.goto(url.replace('app.html','gesture.html'))
-    p.wait_for_function('()=>document.documentElement.dataset.ready')
-    p.evaluate("document.fonts.ready")
-    video=root/'build/gesture.mp4'
+
+def make(page,proofs=False):
+    page.context.set_offline(True)
+    page.set_content(Path('build/pocket.html').read_text(encoding='utf-8'))
+    page.wait_for_function('()=>document.documentElement.dataset.ready')
+    page.evaluate(setup)
+    if proofs:
+        target=Path('build/artwork');target.mkdir(exist_ok=True)
+        for i,t in enumerate([0,2.72,5.44,8.53,11.98]):
+            out=page.evaluate('t=>sampleFrame(t,true)',t)
+            (target/('film-'+str(i)+'.png')).write_bytes(base64.b64decode(out))
+        return
     fps=30
-    encoder=subprocess.Popen(['ffmpeg','-loglevel','error','-y','-f','image2pipe','-framerate',str(fps),'-vcodec','png','-i','pipe:0','-an','-pix_fmt','yuv420p','-c:v','libx264','-preset','veryfast','-crf','15','-movflags','+faststart','-threads','3',str(video)],stdin=subprocess.PIPE)
-    previous=None
-    for i in range(435):
-        t=i/fps
-        holds=[(0,.32),(.38,.54),(1.04,1.4),(1.46,1.6),(1.68,2.78),(2.87,3.12),(3.72,4.45),(4.49,4.64),(5.96,6.2),(6.40,6.50),(7.1,7.14),(9.47,9.99),(10.02,10.15),(10.53,11.41),(12.39,15)]
-        still=next((index for index,(a,b) in enumerate(holds) if a<=t<=b),None)
-        if still is None or still!=previous:
-            p.evaluate(scene,t)
-            if t>=12.26:p.evaluate("document.querySelector('#export').decode()")
-            frame=p.screenshot(type='png')
-        previous=still
-        if i in [0,39,63,172,214,244,288,320,344,391]:
-            (root/f'build/shot-{i}.png').write_bytes(frame)
-        encoder.stdin.write(frame)
-        if i%60==0:print('frame',i,flush=True)
-    encoder.stdin.close()
-    assert encoder.wait()==0
-    assert p.evaluate('stage===3&&packed.length===3')
-    print('Recorded',video.stat().st_size,'bytes')
+    cmd=['ffmpeg','-loglevel','error','-nostdin','-y','-f','image2pipe','-framerate',str(fps),'-vcodec','mjpeg',
+         '-i','-','-an','-c:v','libx264','-pix_fmt','yuv420p','-crf','16','-preset','fast','-threads','3',
+         '-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709',
+         '-vf','scale=in_color_matrix=bt601:out_color_matrix=bt709:in_range=full:out_range=limited',
+         '-movflags','+faststart','build/gesture.mp4']
+    # Reuse the exact same image bytes while still to avoid artificial shimmer.
+    with subprocess.Popen(cmd,stdin=subprocess.PIPE) as proc:
+        previous=None
+        for frame in range(414):
+            t=frame/fps
+            for a,b in [(0,.88),(2.28,3.69),(4.86,6.31),(7.49,9.15),(10.92,12.18),(13.43,13.80)]:
+                if a<t<b:t=a
+            if t!=previous:
+                data=base64.b64decode(page.evaluate('t=>sampleFrame(t)',t))
+                previous=t
+            proc.stdin.write(data)
+        proc.stdin.close()
+        if proc.wait():raise RuntimeError('Video encoding failed')
 if __name__=='__main__':
     with sync_playwright() as pw:
-        b=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH','/usr/bin/chromium'),args=['--no-sandbox'])
-        p=b.new_page(viewport={'width':1280,'height':920})
-        errors=[]
-        p.on('pageerror',lambda e:errors.append(str(e)))
-        try:record(p)
-        finally:b.close();site.shutdown()
-        assert not errors,errors
+        browser=pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH','/usr/bin/chromium'),args=['--no-sandbox'])
+        try:
+            make(browser.new_page(viewport={'width':1280,'height':860},reduced_motion='reduce'),'--proofs' in sys.argv)
+        finally:browser.close()

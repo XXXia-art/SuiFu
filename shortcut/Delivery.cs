@@ -86,8 +86,11 @@ namespace SuiFu {
             written=packet.Publish(Path.Combine(home,Complete||ScreenshotOnly?"Outbox":"Review"));
             return (string[])written.Clone();
         }
+        internal bool SavedExactly(string[] paths){
+            return written!=null&&paths!=null&&paths.SequenceEqual(written)&&paths.Length==Files.Count;
+        }
         public bool CopyVerified(string[] paths,Func<uint> sequence,Func<string[],uint,bool> publish){
-            if(usedOnce||!Complete&&!ScreenshotOnly||written==null||paths==null||!paths.SequenceEqual(written)||paths.Length!=Files.Count||sequence()!=Expected)return false;
+            if(usedOnce||!Complete&&!ScreenshotOnly||!SavedExactly(paths)||sequence()!=Expected)return false;
             for(int i=0;i<paths.Length;i++){
                 var file=new FileInfo(paths[i]);
                 if(!file.Name.StartsWith((i+1).ToString("00")+"_")||!file.Exists||

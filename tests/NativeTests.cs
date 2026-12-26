@@ -90,6 +90,11 @@ static class NativeTests {
         Must(!d.CopyVerified(fileSet,()=>Win.seq+1,Drop)&&calls==0,"overwrote new clipboard");
         var forged=(string[])fileSet.Clone();forged[0]=Path.Combine(temp,"stale.png");
         Must(!d.CopyVerified(forged,()=>Win.seq,Drop)&&calls==0,"stale batch accepted");
+        Must(PocketBatch.Prepare(d,forged)==null,"forged pocket");
+        var pouch=PocketBatch.Prepare(d,fileSet);
+        Must(pouch!=null&&pouch.Count==fileSet.Length,"bad pocket count");
+        Must(pouch.Visible(0).Select(pouch.Name).SequenceEqual(fileSet.Select(Path.GetFileName)),"incorrect order in pocket");
+        using(var lease=pouch.Verify())Must(lease!=null,"file validation failed");
         Must(d.CopyVerified(fileSet,()=>Win.seq,Drop)&&calls==1,"could not deliver batch");
         Must(!d.CopyVerified(fileSet,()=>Win.seq,Drop)&&calls==1,"duplicate publication");
     }
@@ -98,11 +103,13 @@ static class NativeTests {
         Must(!d.Complete,message);
         var paths=d.Save(temp);
         Must(paths.All(p=>Path.GetFileName(Path.GetDirectoryName(Path.GetDirectoryName(p)))=="Review"),"incomplete set in outbox");
+        Must(PocketBatch.Prepare(d,paths)==null,"offered copy for review folder");
         Must(!d.CopyVerified(paths,()=>Win.seq,(p,s)=>throw new Exception("published a partial result")),message);
     }
     public static void Run(){
         temp=Path.Combine("build","quiet-checks",Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
+        PocketTests.Run();
         var down=Choose(482,1176);
         var job=Delivery.Prepare(down);
         Must(job.Complete&&down.CheckedAll,"normal acquisition "+down.Notice);

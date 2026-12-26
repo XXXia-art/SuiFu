@@ -145,7 +145,7 @@ namespace SuiFu {
             }
         }
         public static async Task<Located> Resolve(IntPtr target,Rectangle window,Rectangle display,Point pointer,
-                                                 Func<bool> cancelled=null){
+                                                 Func<bool> cancelled=null,Func<Task<Point>> onVisual=null){
             uint pid=CheckWindow(target);
             bool timeout=true;
             if(Interlocked.CompareExchange(ref probing,1,0)==0){
@@ -172,6 +172,8 @@ namespace SuiFu {
                     Observe(job);
                 }
             }
+            if(cancelled!=null&&cancelled())throw new OperationCanceledException();
+            if(onVisual!=null)pointer=await onVisual();
             if(cancelled!=null&&cancelled())throw new OperationCanceledException();
             var pane=await Task.Run(()=>Visual(target,pid,window,display,pointer));
             return new Located(pane,true,timeout);

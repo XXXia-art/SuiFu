@@ -13,6 +13,31 @@ namespace SuiFu {
         public bool Active {get{return registered;}}
         public Chord Binding{get;private set;}
         bool running,registered,esc,quitting;
+        volatile bool copying;
+        public PocketBatch Last {get;private set;}
+        public bool IsCurrent(PocketBatch batch){
+            return !quitting&&!running&&batch!=null&&ReferenceEquals(batch,Last);
+        }
+        public async Task<bool> CopyAgain(PocketBatch batch){
+            if(copying||!IsCurrent(batch))return false;
+            copying=true;
+            try{
+                uint seq=Win.GetClipboardSequenceNumber();
+                using(var lease=await Task.Run(()=>batch.Verify())){
+                    if(lease==null)return false;
+                    // WinForms and WPF share this UI thread. An embedding host
+                    // may not have installed a SynchronizationContext.
+                    Func<bool> publish=()=>IsCurrent(batch)&&Win.GetClipboardSequenceNumber()==seq&&
+                        FileClipboard.Publish(Handle,batch.Paths(),seq);
+                    return InvokeRequired?(bool)Invoke(publish):publish();
+                }
+            }catch(Exception){return false;}
+            finally{copying=false;}
+        }
+        public void CaptureFromButton(){
+            if(!registered||running||quitting)return;
+            BeginInvoke((Action)(()=>SelectChat(true)));
+        }
         volatile bool cancelled;
         CaptureSession current;
         Feedback cue;
@@ -68,7 +93,7 @@ namespace SuiFu {
                 if(id==keyId&&registered&&!quitting){
                     if(running)Cancel();
                     else if(island!=null&&island.Recording)island.Sync(null);
-                    else BeginInvoke((Action)SelectChat);
+                    else BeginInvoke((Action)(()=>SelectChat(false)));
                 }else if(id==Escape&&running)Cancel();
                 return;
             }
@@ -104,9 +129,26 @@ namespace SuiFu {
             if(reason.Contains("重复"))return "无法确认拼接，未整批复制";
             return "附件未取全，未整批复制";
         }
-        async void SelectChat(){
+        // A click on the metal button does not activate our window. UIA
+        // can locate the pane immediately. For pixel-only WeChat clients
+        // sample the pointer after it has moved away from the button.
+        static async Task<Point> PointerInChat(IntPtr hwnd,Rectangle rect,Point initial,Func<bool> stop){
+            for(int i=0;i<75;i++){
+                if(stop())throw new OperationCanceledException();
+                if(Win.GetForegroundWindow()!=hwnd||rect!=BoundsFor(hwnd))
+                    throw new InvalidOperationException("微信窗口已变化，请重新选择");
+                var p=Cursor.Position;
+                if((Math.Abs(p.X-initial.X)+Math.Abs(p.Y-initial.Y)>12||i>=8)&&rect.Contains(p)&&Win.Root(p)==hwnd){
+                    await Task.Delay(90);
+                    return Cursor.Position;
+                }
+                await Task.Delay(50);
+            }
+            throw new InvalidOperationException("请把鼠标移入微信消息区后重试");
+        }
+        async void SelectChat(bool button){
             if(quitting||running||!registered)return;
-            running=true;cancelled=false;receipt=null;caution=false;
+            running=true;cancelled=false;receipt=null;caution=false;Last=null;
             try{
                 ClearCue();ListenEscape(true);
                 island?.SetCapturing(true);
@@ -117,7 +159,9 @@ namespace SuiFu {
                 var rect=BoundsFor(hwnd);
                 var point=Cursor.Position;
                 var screen=(rect.Contains(point)?Screen.FromPoint(point):Screen.FromHandle(hwnd)).Bounds;
-                var located=await ChatPane.Resolve(hwnd,rect,screen,point,()=>cancelled);
+                Func<Task<Point>> onVisual=null;
+                if(button)onVisual=()=>PointerInChat(hwnd,rect,point,()=>cancelled);
+                var located=await ChatPane.Resolve(hwnd,rect,screen,point,()=>cancelled,onVisual);
                 var pane=located.Area;
                 if(cancelled)return;
                 if(Win.GetForegroundWindow()!=hwnd||rect!=BoundsFor(hwnd))throw new InvalidOperationException("微信窗口已移动，请重新选择");
@@ -137,7 +181,12 @@ namespace SuiFu {
                 ListenEscape(true);
                 var job=await Task.Run(()=>Delivery.Prepare(result));
                 if(cancelled)return;
-                var paths=await Task.Run(()=>job.Save(home));
+                PocketBatch batch=null;
+                var paths=await Task.Run(()=>{
+                    var saved=job.Save(home);
+                    batch=PocketBatch.Prepare(job,saved);
+                    return saved;
+                });
                 if(cancelled)return;
                 if(!job.Complete&&!job.ScreenshotOnly){
                     ShowResult(ShortReason(job.Reason)+" · 已暂存",true);
@@ -149,6 +198,7 @@ namespace SuiFu {
                 if(!job.CopyVerified(paths,Win.GetClipboardSequenceNumber,(files,expected)=>FileClipboard.Publish(Handle,files,expected))){
                     ShowResult("剪贴板正忙或已更新 · 材料已暂存",true);return;
                 }
+                Last=batch; // Only after successful, verified CF_HDROP publication.
                 if(job.ScreenshotOnly){
                     ShowResult("仅复制长图 · 微信未提供可核对的附件信息",true);
                 }else ShowResult(job.Files.Count==1?"已复制长图":"已复制长图和 "+(job.Files.Count-1)+" 份附件",false);
@@ -166,6 +216,7 @@ namespace SuiFu {
         }
         protected override void Dispose(bool disposing){
             if(disposing){
+                quitting=true;Last=null;
                 if(registered)Win.UnregisterHotKey(Handle,keyId);
                 ListenEscape(false);ClearCue();island?.Dispose();island=null;
             }

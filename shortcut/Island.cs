@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -14,58 +15,117 @@ using Forms=System.Windows.Forms;
 using Brush=System.Windows.Media.Brush;
 using Point=System.Windows.Point;
 using Color=System.Windows.Media.Color;
+using Image=System.Windows.Controls.Image;
 
 namespace SuiFu {
-    // Only this small surface takes focus, and only on explicit interaction.
-    // The normal WinForms message loop owns all hotkeys, including while hidden.
+    // This is a single modeless desktop window. The hardware button is
+    // deliberately non-activating so a click leaves WeChat in front.
     internal sealed class Island:IIsland {
         [DllImport("user32.dll")]static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int hgt,uint options);
         readonly ShortcutPort port;
         readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
         readonly Forms.ContextMenuStrip menu=new Forms.ContextMenuStrip();
-        readonly Forms.ToolStripMenuItem toggle;
+        readonly Forms.ToolStripMenuItem toggle,reopen;
         readonly Icon icon;
         readonly Window window;
-        readonly Border shell;
-        readonly StackPanel editKeys,receipt;
-        readonly Grid topLine;
-        readonly TextBlock summary;
+        readonly PocketArt art=new PocketArt();
+        readonly StackPanel editKeys,tools,pager,warning;
         readonly Forms.Timer linger=new Forms.Timer();
-        readonly TextBlock tip,state;
+        readonly TextBlock tip,state,live;
+        readonly Canvas label;
         readonly Grid settings;
-        readonly Button edit,head;
+        readonly Button edit,head,stud,prev,next;
         readonly ToggleButton power;
-        readonly System.Windows.Shapes.Path chevron;
-        bool open,capturing,restore,disposed,placed;
+        readonly Canvas cards;
+        readonly Image metal;
+        HwndSource source;
+        ToolTip openTip;
+        bool capturing,restore,disposed,placed,clicking,reviewing;
+        int page,generation;
         Point? drag;
-        bool announcing;
+        System.Drawing.Point anchor;
+        PocketBatch displayed;
+        PocketState Mode{get{return art.State;}}
+        bool Open{get{return Mode==PocketState.Settings;}}
+        bool Announcing{get{return Mode==PocketState.Warning||Mode==PocketState.Loaded||Mode==PocketState.Sealed;}}
         public bool Recording{get;private set;}
         const string Hint="有附件时自动一起复制";
-        static Brush Paint(byte r,byte g,byte b,byte a=255){
-            var brush=new SolidColorBrush(Color.FromArgb(a,r,g,b));brush.Freeze();return brush;
+        static Brush Paint(byte r,byte g,byte b){
+            var brush=new SolidColorBrush(Color.FromRgb(r,g,b));brush.Freeze();return brush;
         }
         T Part<T>(string name) where T:class{return (T)window.FindName(name);}
+        static void Place(FrameworkElement part,double x,double y){
+            Canvas.SetLeft(part,x);Canvas.SetTop(part,y);
+        }
+        ToolTip SlipTip(string text){
+            var annotation=new ToolTip{Content=new TextBlock{
+                Text=text,FontFamily=window.FontFamily,FontSize=12.5,MaxWidth=284,
+                TextWrapping=TextWrapping.Wrap,Foreground=SystemParameters.HighContrast?
+                    System.Windows.SystemColors.InfoTextBrush:Paint(19,41,74)
+            }};
+            if(!SystemParameters.HighContrast)annotation.Style=(Style)window.Resources["SlipTip"];
+            annotation.Opened+=(s,e)=>{
+                if(disposed||capturing||!window.IsVisible)annotation.IsOpen=false;
+                else openTip=annotation;
+            };
+            annotation.Closed+=(s,e)=>{if(openTip==annotation)openTip=null;};
+            return annotation;
+        }
+        void CloseTip(){
+            if(openTip!=null)openTip.IsOpen=false;
+            openTip=null;
+        }
+        void Describe(Button btn,string title){
+            btn.ToolTip=SlipTip(title);AutomationProperties.SetName(btn,title);
+        }
         public Island(ShortcutPort controller){
             port=controller;
-            // Only the read-only resource in this executable is interpreted.
             using(var data=Assembly.GetExecutingAssembly().GetManifestResourceStream("Island"))
                 window=(Window)XamlReader.Load(data);
-            shell=Part<Border>("Shell");editKeys=Part<StackPanel>("EditKeys");
-            topLine=Part<Grid>("TopLine");receipt=Part<StackPanel>("Receipt");summary=Part<TextBlock>("Summary");
-            linger.Tick+=(s,e)=>EndReceipt(false);
+            Part<Canvas>("Root").Children.Insert(0,art);
+            editKeys=Part<StackPanel>("EditKeys");cards=Part<Canvas>("Cards");
+            label=Part<Canvas>("Label");live=Part<TextBlock>("Live");
             tip=Part<TextBlock>("Tip");state=Part<TextBlock>("State");power=Part<ToggleButton>("Power");
-            head=Part<Button>("Head");edit=Part<Button>("Edit");
-            settings=Part<Grid>("Settings");chevron=Part<System.Windows.Shapes.Path>("Chevron");
+            head=Part<Button>("Head");edit=Part<Button>("Edit");stud=Part<Button>("Stud");metal=Part<Image>("Metal");
+            settings=Part<Grid>("Settings");tools=Part<StackPanel>("Tools");pager=Part<StackPanel>("Pager");
+            prev=Part<Button>("Prev");next=Part<Button>("Next");warning=Part<StackPanel>("Warning");
+            edit.ToolTip=SlipTip("按下新的组合键");
+            prev.ToolTip=SlipTip("上一页");next.ToolTip=SlipTip("下一页");
             System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);
-            head.Click+=(s,e)=>Expand(!open);
+            window.SourceInitialized+=(s,e)=>{
+                source=(HwndSource)PresentationSource.FromVisual(window);source.AddHook(Hook);
+            };
+            linger.Tick+=(s,e)=>{
+                if(clicking||window.IsMouseOver||drag.HasValue)return;
+                Fold();
+            };
+            head.Click+=(s,e)=>{
+                if(clicking)return;
+                if(Open)CloseSettings();
+                else if(Mode==PocketState.Sealed&&port.IsCurrent(displayed))Present(PocketState.Loaded);
+                else if(Mode==PocketState.Loaded)Fold();
+                else ShowSettings();
+            };
             head.PreviewMouseLeftButtonDown+=(s,e)=>drag=e.GetPosition(window);
             head.PreviewMouseLeftButtonUp+=(s,e)=>drag=null;
             head.PreviewMouseMove+=Drag;
+            stud.Click+=(s,e)=>PressStud();
+            stud.PreviewMouseLeftButtonDown+=(s,e)=>metal.RenderTransform=new ScaleTransform(.93,.93);
+            stud.PreviewMouseLeftButtonUp+=(s,e)=>metal.RenderTransform=Transform.Identity;
+            stud.LostMouseCapture+=(s,e)=>metal.RenderTransform=Transform.Identity;
+            stud.MouseEnter+=(s,e)=>metal.RenderTransform=new ScaleTransform(1.04,1.04);
+            stud.MouseLeave+=(s,e)=>metal.RenderTransform=Transform.Identity;
+            prev.Click+=(s,e)=>Turn(-1);next.Click+=(s,e)=>Turn(1);
+            window.PreviewMouseWheel+=(s,e)=>{
+                if(Mode==PocketState.Loaded&&displayed.Pages>1){
+                    Turn(e.Delta<0?1:-1);e.Handled=true;
+                }
+            };
+            window.PreviewMouseRightButtonUp+=(s,e)=>{if(!Open&&!clicking)ShowSettings();e.Handled=true;};
             edit.Click+=(s,e)=>{if(Recording)Sync(null);else Record();};
             power.Click+=(s,e)=>{
-                bool old=port.Active;
-                Change(!old,port.Binding);
-                if(old==port.Active||!SystemParameters.ClientAreaAnimation||SystemParameters.HighContrast)return;
+                bool old=port.Active;Change(!old,port.Binding);
+                if(old==port.Active||!PocketArt.Motion)return;
                 var knob=power.Template.FindName("Knob",power) as FrameworkElement;
                 if(knob==null)return;
                 var shift=new TranslateTransform(port.Active?-14:14,0);
@@ -78,11 +138,15 @@ namespace SuiFu {
             Part<Button>("Minimize").Click+=(s,e)=>Hide();
             Part<Button>("Quit").Click+=(s,e)=>port.Shutdown();
             window.PreviewKeyDown+=KeyDown;
-            window.Deactivated+=(s,e)=>{drag=null;if(!capturing&&!disposed&&!announcing)Expand(false);};
+            window.Deactivated+=(s,e)=>{drag=null;if(!capturing&&!disposed&&window.IsVisible&&Open)CloseSettings();};
             window.Closing+=(s,e)=>{if(!disposed){e.Cancel=true;window.Dispatcher.BeginInvoke((Action)Hide);}};
             menu.Items.Add("显示随附",null,(s,e)=>Reveal());
+            menu.Items.Add("快捷键设置",null,(s,e)=>ShowSettings());
+            reopen=new Forms.ToolStripMenuItem("查看上次复制",null,(s,e)=>ReviewLast());
+            menu.Items.Add(reopen);
             toggle=new Forms.ToolStripMenuItem("暂停快捷键",null,(s,e)=>Change(!port.Active,port.Binding));
             menu.Items.Add(toggle);
+            menu.Opening+=(s,e)=>{reopen.Enabled=port.IsCurrent(port.Last)&&!clicking;};
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("退出随附",null,(s,e)=>port.Shutdown());
             icon=Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath);
@@ -90,8 +154,27 @@ namespace SuiFu {
             tray.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left)Reveal();};
             tray.Text="随附";tray.Visible=true;
         }
+        IntPtr Hook(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled){
+            if(msg==0x21&&!Open){handled=true;return new IntPtr(3);} // MA_NOACTIVATE
+            if(msg==0x84&&!disposed){ // Let the unused reserves and shadows click through.
+                var p=window.PointFromScreen(new Point(unchecked((short)(l.ToInt64()&0xffff)),unchecked((short)(l.ToInt64()>>16))));
+                bool hit=p.X>=art.X&&p.X<PocketArt.R&&p.Y>=art.Y&&p.Y<PocketArt.B;
+                if(!hit&&p.Y<art.Y&&p.Y>=art.Y-art.Above){
+                    if(Open||Mode==PocketState.Warning)hit=p.X>=art.X+17&&p.X<=PocketArt.R-17;
+                    if(Mode==PocketState.Loaded){
+                        foreach(FrameworkElement item in cards.Children){
+                            if(p.X>=Canvas.GetLeft(item)&&p.X<=Canvas.GetLeft(item)+item.Width&&p.Y>=Canvas.GetTop(item)){
+                                hit=true;break;
+                            }
+                        }
+                    }
+                }
+                if(!hit){handled=true;return new IntPtr(-1);}
+            }
+            return IntPtr.Zero;
+        }
         void Change(bool enabled,Chord binding){
-            if(!capturing&&!disposed)port.Change(enabled,binding);
+            if(!capturing&&!disposed&&!clicking)port.Change(enabled,binding);
         }
         void Drag(object sender,MouseEventArgs e){
             if(!drag.HasValue||e.LeftButton!=MouseButtonState.Pressed)return;
@@ -99,83 +182,188 @@ namespace SuiFu {
             if(Math.Abs(p.X)<SystemParameters.MinimumHorizontalDragDistance&&Math.Abs(p.Y)<SystemParameters.MinimumVerticalDragDistance)return;
             drag=null;Mouse.Capture(null);
             try{window.DragMove();}catch(InvalidOperationException){}
-            Constrain(false);
+            Constrain(true);
         }
-        void Constrain(bool center){
-            if(!window.IsVisible)return;
-            IntPtr hwnd=new WindowInteropHelper(window).Handle;
+        // Constrain the painted area only. The right edge is the anchor. No
+        // cursor-following and no moving window on individual animation frames.
+        void Constrain(bool moved=false){
+            if(!window.IsVisible||source==null)return;
+            IntPtr hwnd=source.Handle;
             Win.Rect b;
             if(!Win.GetWindowRect(hwnd,out b))return;
-            var work=(center?Forms.Screen.FromPoint(Forms.Cursor.Position):Forms.Screen.FromHandle(hwnd)).WorkingArea;
-            int w=b.right-b.left,h=b.bottom-b.top;
-            int x=center?work.Left+(work.Width-w)/2:Math.Min(work.Right-w,Math.Max(work.Left,b.left));
-            int y=center?work.Top+2:Math.Min(work.Bottom-h,Math.Max(work.Top,b.top));
-            SetWindowPos(hwnd,IntPtr.Zero,x,y,0,0,0x0015); // no size, Z order or activation change
-        }
-        static void Animate(FrameworkElement target,DependencyProperty property,double end,bool smooth){
-            double start=(double)target.GetValue(property);
-            target.BeginAnimation(property,null);target.SetValue(property,end);
-            if(!smooth||!SystemParameters.ClientAreaAnimation||SystemParameters.HighContrast||Math.Abs(start-end)<0.1)return;
-            var motion=new DoubleAnimation(start,end,TimeSpan.FromMilliseconds(195)){
-                EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop
-            };
-            target.BeginAnimation(property,motion);
-        }
-        void Expand(bool value,bool smooth=true){
-            if(disposed)return;
-            if(!value&&Recording)Sync(null);
-            bool changed=value!=open;
-            open=value;
-            state.Visibility=value?Visibility.Visible:Visibility.Collapsed;
-            settings.Visibility=state.Visibility;
-            if(changed&&value){
-                settings.Opacity=0;Animate(settings,UIElement.OpacityProperty,1,smooth);
+            double s=source.CompositionTarget.TransformToDevice.M11;
+            if(moved)anchor=new System.Drawing.Point(b.left+(int)Math.Round(PocketArt.R*s),b.top+(int)Math.Round(PocketArt.B*s));
+            int right=anchor.X,bottom=anchor.Y;
+            var monitor=placed?Forms.Screen.FromPoint(new System.Drawing.Point(right-(int)(30*s),bottom-(int)(34*s))):Forms.Screen.FromPoint(Forms.Cursor.Position);
+            var work=monitor.WorkingArea;
+            if(!placed){
+                right=work.Right-(int)(32*s);bottom=work.Top+(int)(145*s);
+                anchor=new System.Drawing.Point(right,bottom);
             }
-            head.ToolTip=value?"收起设置，拖动可移动":port.Binding+"  ·  点按设置，拖动可移动";
-            System.Windows.Automation.AutomationProperties.SetName(head,value?"收起随附设置":"展开随附设置");
-            chevron.RenderTransform=new RotateTransform(value?180:0);
-            Animate(shell,FrameworkElement.WidthProperty,value?316:150,smooth);
-            Animate(shell,FrameworkElement.HeightProperty,value?172:44,smooth);
-            if(value)Constrain(false);
+            int x=Math.Min(work.Right-(int)(13*s),Math.Max(work.Left+(int)((art.BodyWidth+13)*s),right));
+            int y=Math.Min(work.Bottom-(int)(19*s),Math.Max(work.Top+(int)((art.BodyHeight+art.Above+13)*s),bottom));
+            if(moved)anchor=new System.Drawing.Point(x,y);
+            placed=true;
+            SetWindowPos(hwnd,IntPtr.Zero,x-(int)Math.Round(PocketArt.R*s),y-(int)Math.Round(PocketArt.B*s),0,0,0x15);
+        }
+        static void Fade(FrameworkElement el,int delay,bool animate){
+            el.BeginAnimation(UIElement.OpacityProperty,null);el.Opacity=1;
+            if(!animate||!PocketArt.Motion)return;
+            var frames=new DoubleAnimationUsingKeyFrames{FillBehavior=FillBehavior.Stop};
+            frames.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.Zero)));
+            frames.KeyFrames.Add(new DiscreteDoubleKeyFrame(0,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delay))));
+            frames.KeyFrames.Add(new LinearDoubleKeyFrame(1,KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(delay+105))));
+            el.BeginAnimation(UIElement.OpacityProperty,frames);
+        }
+        static void Visible(UIElement element,bool on){element.Visibility=on?Visibility.Visible:Visibility.Collapsed;}
+        void Turn(int delta){
+            if(!clicking&&Mode==PocketState.Loaded&&page+delta>=0&&page+delta<displayed.Pages){
+                page+=delta;Present(PocketState.Loaded);
+            }
+        }
+        void DrawCards(bool shown){
+            cards.Children.Clear();
+            bool many=shown&&displayed.Pages>1;
+            Visible(pager,many);
+            if(!shown)return;
+            var ids=displayed.Visible(page);
+            for(int i=0;i<ids.Length;i++){
+                var index=ids[i];
+                var hit=new Border{Width=76,Height=PocketArt.Rise(index)+30,Background=System.Windows.Media.Brushes.Transparent,ToolTip=SlipTip(displayed.Name(index))};
+                ToolTipService.SetInitialShowDelay(hit,220);
+                AutomationProperties.SetName(hit,displayed.Name(index));
+                Place(hit,art.X+PocketBatch.Left(ids.Length,i),art.Y-PocketArt.Rise(index));
+                cards.Children.Add(hit);
+            }
+            if(!many)return;
+            prev.IsEnabled=page>0;next.IsEnabled=page+1<displayed.Pages;
+            Part<TextBlock>("PageNo").Text=(page+1)+" / "+displayed.Pages;
+        }
+        void Caption(string text,bool compact=false){
+            label.Tag=text;Visible(label,text.Length!=0);
+            if(text.Length==0)return;
+            var family=new System.Windows.Media.FontFamily("Microsoft YaHei UI, Microsoft YaHei, Noto Sans CJK SC, Segoe UI, DejaVu Sans");
+            var face=new Typeface(family,FontStyles.Normal,FontWeights.SemiBold,FontStretches.Normal);
+            bool narrow=Mode==PocketState.Loaded&&art.BodyWidth<300&&displayed.Pages>1;
+            var formatted=new FormattedText(text,System.Globalization.CultureInfo.CurrentUICulture,
+                FlowDirection.LeftToRight,face,compact?14:narrow?15:17,System.Windows.Media.Brushes.White,1);
+            var g=formatted.BuildGeometry(new Point(0,0));g.Freeze();
+            Part<System.Windows.Shapes.Path>("Imprint").Data=g;
+            Part<System.Windows.Shapes.Path>("Ivory").Data=g;
+            Place(label,art.X+(compact||narrow?19:23)-g.Bounds.Left,(compact?208:202)-g.Bounds.Top-g.Bounds.Height/2);
+        }
+        void Present(PocketState mode,bool animate=true){
+            if(disposed||capturing)return;
+            CloseTip();generation++;linger.Stop();drag=null;clicking=false;
+            if(mode!=PocketState.Settings)Recording=false;
+            if(mode!=PocketState.Loaded)reviewing=false;
+            bool sealedBag=mode==PocketState.Sealed,idle=mode==PocketState.Idle;
+            bool compact=idle||sealedBag,loaded=mode==PocketState.Loaded,alert=mode==PocketState.Warning;
+            art.Show(mode,displayed,page,animate);
+            Visible(settings,Open);Visible(tools,Open);Visible(warning,alert);
+            if(Open){Fade(settings,126,animate);Fade(tools,91,animate);}
+            if(alert)Fade(warning,135,animate);
+            DrawCards(loaded);
+            Place(head,art.X,art.Y);head.Width=art.BodyWidth;head.Height=art.BodyHeight;
+            Describe(head,Open?"收起设置，拖动可移动":loaded?
+                (reviewing?"收起上次复制，右键设置":"合上文件袋，右键设置"):sealedBag?
+                "重新查看本次文件，右键设置":"随附  ·  点袋身设置，拖动可移动");
+            string title=idle?(port.Active?"在微信中选段  ·  "+port.Binding:"设置截取快捷键"):loaded?
+                "再次复制全部 "+displayed.Count+" 项":Open?"收起设置":sealedBag?"查看本次文件":"收起提示";
+            stud.IsEnabled=true;
+            Describe(stud,title);
+            metal.Source=PocketArt.Sprite(idle?"plus":loaded?"copy":sealedBag?"stud":"dismiss");
+            metal.Width=metal.Height=compact?28:36;
+            Place(stud,compact?512:506,compact?186:181);
+            string caption=idle?(port.Active?"":"已暂停"):loaded?"共 "+displayed.Count+" 项":
+                sealedBag?"已复制":alert?"请核对":"";
+            Caption(caption,compact);Fade(label,sealedBag?184:98,animate);
+            live.Text=loaded?(reviewing?"上次复制，共 ":"已复制，共 ")+displayed.Count+" 项":alert?Part<TextBlock>("Summary").Text:caption;
+            if(!window.IsVisible)window.Show();
+            Constrain();
+            if(Announcing){
+                linger.Interval=alert?6200:sealedBag?1850:displayed.Pages>1?6400:3200;
+                linger.Start();
+            }
+        }
+        async void PressStud(){
+            if(disposed||capturing||clicking)return;
+            switch(Mode){
+                case PocketState.Idle:
+                    if(port.Active)port.CaptureFromButton();else ShowSettings();
+                    break;
+                case PocketState.Settings:CloseSettings();break;
+                case PocketState.Warning:Finish();break;
+                case PocketState.Sealed:Present(PocketState.Loaded);break;
+                case PocketState.Loaded:
+                    int ticket=generation;
+                    clicking=true;stud.IsEnabled=false;Caption("核对中");
+                    var dispatcher=window.Dispatcher;
+                    bool ok=await port.CopyAgain(displayed).ConfigureAwait(false);
+                    // A file check can finish on a pool thread, even when the
+                    // button originally belonged to the WinForms message pump.
+                    if(dispatcher.HasShutdownStarted)return;
+                    _=dispatcher.BeginInvoke((Action)(()=>{
+                        if(ticket!=generation||disposed||capturing)return;
+                        clicking=false;stud.IsEnabled=true;
+                        if(ok)Present(PocketState.Sealed);
+                        else Alert("文件或剪贴板已变化，未再次复制。请重新选取聊天。");
+                    }));
+                    break;
+            }
         }
         static void DrawKeys(StackPanel host,string[] labels,bool listening){
             host.Children.Clear();
             foreach(var text in labels){
                 var label=new TextBlock{
-                    Text=text,FontSize=listening?12:11.5,FontWeight=FontWeights.SemiBold,
-                    Foreground=listening?Paint(122,238,211):Paint(237,237,241),
+                    Text=text,FontSize=12,FontWeight=FontWeights.SemiBold,
+                    Foreground=listening?Paint(22,78,178):Paint(29,51,88),
                     TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center
                 };
                 host.Children.Add(new Border{
-                    Background=listening?Paint(89,240,196,25):Paint(255,255,255,25),
-                    BorderBrush=listening?Paint(89,240,196,132):Paint(255,255,255,32),
-                    BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(5),
-                    Height=22,MinWidth=21,Padding=new Thickness(5,0,5,1),
+                    Background=listening?Paint(223,237,255):Paint(255,254,251),
+                    BorderBrush=listening?Paint(54,105,202):Paint(195,193,186),
+                    BorderThickness=new Thickness(1,1,1,2),CornerRadius=new CornerRadius(5),
+                    Height=24,MinWidth=23,Padding=new Thickness(5,0,5,0),
                     Margin=new Thickness(1.5,0,1.5,0),Child=label
                 });
             }
         }
         void Note(string message,bool alert){
-            tip.Text=message;tip.Foreground=alert?Paint(255,192,111):Paint(177,177,186);
+            tip.Text=message;tip.Foreground=alert?Paint(149,60,6):Paint(83,91,105);
         }
-        public void Sync(string warning){
-            if(disposed)return;
-            if(announcing)EndReceipt(true);
+        public void Sync(string error){
+            if(disposed||capturing)return;
             Recording=false;
-            var labels=port.Binding.Labels();
-            DrawKeys(editKeys,labels,false);
+            DrawKeys(editKeys,port.Binding.Labels(),false);
             power.IsChecked=port.Active;
-            power.ToolTip=toggle.Text=port.Active?"暂停快捷键":"启用快捷键";
+            toggle.Text=port.Active?"暂停快捷键":"启用快捷键";
+            power.ToolTip=SlipTip(toggle.Text);
             state.Text=port.Active?"已启用":"已暂停";
-            state.Foreground=port.Active?Paint(106,230,196):Paint(185,185,195);
+            state.Foreground=port.Active?Paint(26,115,68):Paint(98,100,107);
             tray.Text="随附  ·  "+(port.Active?port.Binding.ToString():"已暂停");
-            System.Windows.Automation.AutomationProperties.SetName(edit,"修改截取快捷键，当前 "+port.Binding);
-            Note(warning??Hint,warning!=null);
-            if(warning!=null){Expand(true);Reveal();}
-            else if(!open)Expand(false,false);
+            AutomationProperties.SetName(edit,"修改截取快捷键，当前 "+port.Binding);
+            Note(error??Hint,error!=null);
+            if(error!=null){
+                if(!Open)Present(PocketState.Settings);
+                return;
+            }
+            if(!Open&&window.IsVisible)Present(PocketState.Idle,false);
+        }
+        void ShowSettings(){
+            if(disposed||capturing||clicking)return;
+            Present(PocketState.Settings);Sync(null);
+            window.Activate();power.Focus();
+        }
+        void CloseSettings(){
+            if(Recording)Sync(null);
+            Present(PocketState.Idle);
+            // A modeless activated WPF editor can otherwise keep focus after
+            // it folds. Restore the previous foreground application normally.
+            if(window.IsActive){window.Hide();window.Show();Constrain();}
         }
         void Record(){
-            Expand(true);Recording=true;
+            Recording=true;
             DrawKeys(editKeys,new[]{"请按组合键"},true);
             Note("例如 Ctrl + Alt + L，按 Esc 取消",false);
             window.Activate();edit.Focus();
@@ -183,10 +371,15 @@ namespace SuiFu {
         void KeyDown(object sender,KeyEventArgs e){
             Key key=e.Key==Key.System?e.SystemKey:e.Key==Key.ImeProcessed?e.ImeProcessedKey:e.Key;
             if(key==Key.Escape){
-                if(Recording)Sync(null);else if(open)Expand(false);else Hide();
+                if(Recording)Sync(null);else if(Open)CloseSettings();else if(Announcing)Finish();else Hide();
                 e.Handled=true;return;
             }
-            if(!Recording)return;
+            if(!Recording){
+                if(Mode==PocketState.Loaded&&(key==Key.Left||key==Key.Right)){
+                    Turn(key==Key.Right?1:-1);e.Handled=true;
+                }
+                return;
+            }
             e.Handled=true;
             if(e.IsRepeat||key==Key.LeftCtrl||key==Key.RightCtrl||key==Key.LeftShift||key==Key.RightShift||
                key==Key.LeftAlt||key==Key.RightAlt||key==Key.LWin||key==Key.RWin)return;
@@ -195,61 +388,58 @@ namespace SuiFu {
             Change(port.Active,next);
         }
         public void Reveal(){
-            if(disposed||capturing)return;
-            if(announcing)EndReceipt(true);
-            if(!window.IsVisible)window.Show();
-            Constrain(!placed);placed=true;
+            if(disposed||capturing||clicking)return;
+            if(Open&&window.IsVisible){Constrain();return;}
+            Present(PocketState.Idle,false);
         }
         void Hide(){
             if(disposed)return;
-            if(announcing)EndReceipt(true);
-            Expand(false,false);window.Hide();
+            CloseTip();generation++;linger.Stop();drag=null;clicking=false;
+            reviewing=false;Recording=false;displayed=null;art.Show(PocketState.Idle,null,0,false);window.Hide();
         }
-        void EndReceipt(bool reveal){
-            linger.Stop();
-            if(!announcing)return;
-            announcing=false;
-            receipt.Visibility=Visibility.Collapsed;
-            topLine.Visibility=Visibility.Visible;
-            if(!reveal&&!restore)window.Hide();
-            Expand(false,restore||reveal);
+        void ReviewLast(){
+            if(!port.IsCurrent(port.Last)||disposed||clicking||capturing)return;
+            if(!Announcing)restore=window.IsVisible;
+            displayed=port.Last;page=0;reviewing=true;Present(PocketState.Loaded);
         }
-        void Announce(string message,bool warn){
-            // Present the result in the same island. No mouse-adjacent popup
-            // and no second persistent surface, including when sent to tray.
-            announcing=true;
-            topLine.Visibility=Visibility.Collapsed;
-            receipt.Visibility=Visibility.Visible;
-            Part<FrameworkElement>("Check").Visibility=warn?Visibility.Collapsed:Visibility.Visible;
-            Part<FrameworkElement>("Alert").Visibility=warn?Visibility.Visible:Visibility.Collapsed;
-            summary.Text=message;
-            summary.Measure(new System.Windows.Size(284,double.PositiveInfinity));
-            double width=Math.Min(352,Math.Max(150,Math.Ceiling(summary.DesiredSize.Width)+70));
-            double height=Math.Max(44,Math.Ceiling(summary.DesiredSize.Height)+22);
-            Animate(shell,FrameworkElement.WidthProperty,width,true);
-            Animate(shell,FrameworkElement.HeightProperty,height,true);
-            receipt.Opacity=0;Animate(receipt,UIElement.OpacityProperty,1,true);
-            if(!window.IsVisible)window.Show();
-            Constrain(!placed);placed=true;
-            linger.Interval=warn?5500:1900;linger.Start();
+        void Fold(){
+            // Opening the history entry must not announce a new clipboard
+            // write. The stud can explicitly re-publish a verified set.
+            if(Mode==PocketState.Loaded&&!reviewing)Present(PocketState.Sealed);
+            else Finish();
+        }
+        void Finish(){
+            if(!Announcing||disposed)return;
+            displayed=null;
+            if(restore)Present(PocketState.Idle);else Hide();
+        }
+        void Alert(string message){
+            Part<TextBlock>("Reason").Text=message.Contains("请在微信")?"先打开微信聊天":message.Contains("仅复制长图")?"附件未经核对":
+                message.Contains("已暂存")?"已暂存，未整批复制":"未完成复制";
+            Part<TextBlock>("Summary").Text=message.Contains("请在微信")?
+                "回到微信，点加号或按 "+port.Binding.ToString().Replace(" ","\u00a0")+"。":message;
+            Present(PocketState.Warning);
         }
         public void SetCapturing(bool active,string message=null,bool warn=false){
             if(disposed||capturing==active)return;
             capturing=active;
             if(active){
-                if(!announcing)restore=window.IsVisible;
+                if(!Announcing||!window.IsVisible)restore=window.IsVisible;
                 menu.Close();toggle.Enabled=false;
                 Hide();
             }else{
                 toggle.Enabled=true;
-                if(!string.IsNullOrEmpty(message))Announce(message,warn);
-                else if(restore)Reveal();
+                if(!string.IsNullOrEmpty(message)){
+                    if(warn||!port.IsCurrent(port.Last))Alert(message);
+                    else{displayed=port.Last;page=0;Present(PocketState.Loaded);}
+                }else if(restore)Reveal();
             }
         }
         public void Dispose(){
             if(disposed)return;
-            disposed=true;
+            disposed=true;CloseTip();generation++;art.Stop();
             linger.Stop();linger.Dispose();
+            if(source!=null&&!source.IsDisposed)source.RemoveHook(Hook);
             tray.Visible=false;tray.Dispose();menu.Dispose();icon?.Dispose();
             window.Close();
         }

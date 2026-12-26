@@ -8,7 +8,9 @@ def run(*args):subprocess.run([str(x) for x in args],check=True)
 parser=argparse.ArgumentParser()
 parser.add_argument('--nuget-root',default=str(P(os.environ.get('NUGET_PACKAGES',P.home()/'.nuget/packages'))))
 parser.add_argument('--classic',action='store_true',help='Build the separate 0.6 WebView2 edition')
+parser.add_argument('--test-surface',action='store_true',help='Compile the separate WPF visual test harness')
 a=parser.parse_args()
+if a.test_surface and a.classic:parser.error('The WPF controls belong to the Windows shortcut app.')
 cache=P(a.nuget_root).resolve()
 net=cache/'microsoft.netframework.referenceassemblies.net48/1.0.3/build/.NETFramework/v4.8'
 wv=cache/'microsoft.web.webview2/1.0.3537.50'
@@ -37,7 +39,14 @@ if a.classic:
 else:
  libs.extend(['PresentationCore','PresentationFramework','System.Xaml','WindowsFormsIntegration'])
  extras.append('-resource:shortcut/Island.xaml,Island')
+ for art in sorted(P('shortcut/art').glob('*.png')):
+  extras.append('-resource:'+art.as_posix()+',Pouch.'+art.stem)
  sources=[p for p in sources if p.name not in ('Program.cs','Overlay.cs')]+sorted(P('shortcut').glob('*.cs'))
+target='SuiFu.exe'
+if a.test_surface:
+ target='SurfaceCheck.exe'
+ sources.append(P('tests/SurfaceCheck.cs'))
+ extras.extend(['-define:SUIFU_TEST_SURFACE','-main:SuiFu.SurfaceCheck'])
 mrefs=['-r:'+str(net/(s+'.dll')) for s in libs]
-run('dotnet',compiler,'-nologo','-optimize+','-platform:x64','-langversion:7.3','-noconfig','-nostdlib+','-utf8output','-deterministic+','-warn:4','-target:winexe','-out:'+str(out/'SuiFu.exe'),'-win32manifest:'+manifest,'-win32icon:'+('build/logo.ico' if a.classic else 'shortcut/SuiFu.ico'),*mrefs,*extras,*sources)
-print('Built',out/'SuiFu.exe')
+run('dotnet',compiler,'-nologo','-optimize+','-platform:x64','-langversion:7.3','-noconfig','-nostdlib+','-utf8output','-deterministic+','-warn:4','-target:exe' if a.test_surface else '-target:winexe','-out:'+str(out/target),'-win32manifest:'+manifest,'-win32icon:'+('build/logo.ico' if a.classic else 'shortcut/SuiFu.ico'),*mrefs,*extras,*sources)
+print('Built',out/target)

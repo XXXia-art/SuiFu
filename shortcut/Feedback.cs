@@ -86,18 +86,28 @@ namespace SuiFu {
                 g.Clear(Color.Transparent);
                 var box=new RectangleF(9*d,7*d,Width-18*d,Height-20*d);
                 bool high=SystemInformation.HighContrast;
-                Color text=high?SystemColors.WindowText:Color.FromArgb(249,249,252);
-                Color color=high?text:warning?Color.FromArgb(255,192,111):Color.FromArgb(96,229,197);
+                Color text=high?SystemColors.WindowText:Color.FromArgb(255,248,237);
+                Color color=high?text:warning?Color.FromArgb(255,204,126):Color.FromArgb(235,228,215);
                 for(int i=7;i>0&&!high;i--){
                     var shadow=box;shadow.Inflate(i*d,i*d);shadow.Offset(0,3*d);
                     using(var path=Capsule(shadow))
                     using(var brush=new SolidBrush(Color.FromArgb(3+(8-i),9,11,22)))g.FillPath(brush,path);
                 }
                 using(var path=Capsule(box))
-                using(var paper=new LinearGradientBrush(box,high?SystemColors.Window:Color.FromArgb(31,32,36),
-                          high?SystemColors.Window:Color.FromArgb(12,13,16),90f))
+                using(var paper=new LinearGradientBrush(box,high?SystemColors.Window:Color.FromArgb(40,70,169),
+                          high?SystemColors.Window:Color.FromArgb(6,25,85),90f))
                 using(var rim=new Pen(high?text:Color.FromArgb(54,255,255,255),d)){
                     g.FillPath(paper,path);g.DrawPath(rim,path);
+                    if(!high){
+                        var edge=box;edge.Inflate(-3.6f*d,-3.6f*d);
+                        using(var inset=Capsule(edge))
+                        using(var seam=new Pen(Color.FromArgb(162,6,17,55),1.65f*d))
+                        using(var stitching=new Pen(Color.FromArgb(212,94,144,249),d)){
+                            stitching.DashPattern=new float[]{3.8f,2.1f};
+                            stitching.DashCap=DashCap.Round;
+                            g.DrawPath(seam,inset);g.DrawPath(stitching,inset);
+                        }
+                    }
                 }
                 float mid=box.Y+box.Height/2;
                 if(warning){
