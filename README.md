@@ -2,11 +2,15 @@
 
 把 **1 张完整的聊天长截图和这次多选复制的全部可用附件** 一次粘贴或拖入 AI 输入框。长图保留文字、缩略图、文件卡片和更正顺序。附件各自保留文件内容。不会额外生成聊天文本、清单或压缩包。
 
-**0.5 本地试用版**　·　Windows 10 / 11 x64　·　[使用说明](build/guide.txt)　·　[查看长图示例](docs/example.png)
+**[下载随附 0.5 · Windows 10 / 11 x64 试用版（15.7 MiB）](https://github.com/XXXia-art/SuiFu/raw/56d7ee6067f2f0b271a6cfba0ecdb485d5495c63/v0.5.0/SuiFu-0.5-Windows-x64.zip)**
+
+请先登录有本仓库访问权限的 GitHub 账号。如果没有自动下载，打开 [SuiFu-0.5-Windows-x64.zip 文件页](https://github.com/XXXia-art/SuiFu/blob/56d7ee6067f2f0b271a6cfba0ecdb485d5495c63/v0.5.0/SuiFu-0.5-Windows-x64.zip)，点右上角的 **Download raw file**。绿色 **Code** 菜单中的 **Download ZIP** 下载的是源码。
+
+[v0.5.0 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.5.0)　·　[使用说明](build/guide.txt)　·　[查看长图示例](docs/example.png)　·　[五份练习材料](https://github.com/XXXia-art/SuiFu/raw/56d7ee6067f2f0b271a6cfba0ecdb485d5495c63/v0.5.0/SuiFu-0.5-Example.zip)　·　[离线演示及校验值](https://github.com/XXXia-art/SuiFu/tree/downloads/v0.5.0)　·　[旧版 0.4](https://github.com/XXXia-art/SuiFu/releases/tag/v0.4.0)
 
 ## 在 Windows 微信中使用
 
-1. 将 SuiFu-0.5-Windows-x64.zip 完整解压，双击 SuiFu.exe。需要 .NET Framework 4.8 和 Microsoft Edge WebView2 Runtime。
+1. 右键点击 **SuiFu-0.5-Windows-x64.zip**，选择「全部解压」，再双击解压目录中的 **SuiFu.exe**。保留同目录的三个 DLL。程序未签名，需要 .NET Framework 4.8 和 Microsoft Edge WebView2 Runtime。
 2. 在微信多选该段聊天中的图片、PDF 等附件，点击「复制」。如果仍处于多选界面，可以先退出多选。不要再复制其他内容。
 3. 保持微信在前台，按 **Ctrl + Alt + B**，核对框选提示中的附件数。框住消息区，慢慢滚动，按 **F8** 完成。
 4. 看到「已复制」后，到 AI 输入框按一次 **Ctrl + V**。发送前核对数量和版本。若未自动复制，回到随附核对后点「全部复制」。目标不支持多文件粘贴时用「按住拖出」。
