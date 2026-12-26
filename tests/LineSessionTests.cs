@@ -4,8 +4,8 @@ using System.Drawing;
 using System.Windows.Forms;
 using SuiFu;
 namespace System.Windows.Forms {
-    enum Keys{Escape,F6,F8}
-    class Form{
+    enum Keys{Escape,F6,F8,L}
+    partial class Control{
         public IntPtr Handle=>new IntPtr(500);
         public bool IsDisposed=>false;
         public void BeginInvoke(Action action)=>action();
@@ -35,14 +35,14 @@ namespace SuiFu {
         public static void DwmFlush(){}
         public static byte[] Png(int width,int height,int[] px){
             if(width*height!=px.Length)throw new Exception("wrong raster");
-            Written=px;return new byte[]{1};
+            Written=px;return NativeTests.Encode(width,height,px);
         }
         public static bool Scroll(IntPtr target,IntPtr child,Point p,int delta){
             if(LineOverlay.Visible||target!=child)throw new Exception("invalid relay");
             return Message(child,0x20a,new IntPtr(delta<<16),IntPtr.Zero);
         }
     }
-    sealed class Meter:IDisposable{
+    sealed class Meter:ICaptureMeter{
         public static Meter Current;
         public event Action<bool> End;
         public Meter(Rectangle r,Rectangle d,bool lines=false){Current=this;}
@@ -66,6 +66,7 @@ namespace SuiFu {
         public LineOverlay(Rectangle a){Current=this;Visible=false;}
         public void PaintFrame(Frame frame,ChatLines lines,bool bad){Visible=true;}
         public void Guides(ChatLines lines,bool bad){}
+        public void Hint(string text){}
         public void Hide(){Visible=false;}
         public void Dispose()=>Hide();
     }
@@ -77,7 +78,7 @@ static class LineSessionTests {
     static CaptureSession Begin(int scroll,bool take=true,bool lines=true){
         Win.front=1;Win.scenario="ok";Win.at=scroll;Win.Refresh();Win.saved.Clear();Win.copied.Clear();Win.Written=null;
         var area=new Rectangle(0,0,Win.w,Win.view);
-        return new CaptureSession(new Form(),area,area,take,null,lines?new IntPtr(1):IntPtr.Zero);
+        return new CaptureSession(new Control(),area,take,null,lines?new IntPtr(1):IntPtr.Zero,()=>new Meter(area,area,lines));
     }
     static void CheckRange(int first,int last){
         Must(Win.Written.AsSpan().SequenceEqual(Win.px.AsSpan(first*Win.w,(last-first)*Win.w)),"exact interval");

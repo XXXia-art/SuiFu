@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>随附  ·  两笔之间</title>
+<style>@@STYLE@@</style>
+<main>
+ <section id="paper">
+  <header><span class="sign" aria-hidden="true">@@MARK@@</span><b>随附</b><em>SuiFu</em></header>
+  <article>
+   <h1>一笔起，<br>一笔止<span>。</span></h1>
+   <p>聊天长图和原件，一次粘贴。</p>
+  </article>
+  <ol id="steps" aria-label="演示步骤">
+   <li data-i="0"><small>01</small>在消息之间点一下</li>
+   <li data-i="1"><small>02</small>滚到另一端，再点一下</li>
+   <li data-i="2"><small>03</small>按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 模拟粘贴</li>
+   <li data-i="3"><small>✓</small>点文件名保存练习材料</li>
+  </ol>
+  <div id="keys">
+    <button id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 19 12 8 19Z"/></svg><span>播放示例</span></button>
+    <button id="reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5v6h6M4 11a8 8 0 1 1 1.8 6"/></svg>重新选段</button>
+    <button id="paste" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5H5v15h14V5h-4M9 3h6v4H9zM9 12h6M9 16h4"/></svg>模拟粘贴</button>
+  </div>
+ </section>
+ <section class="scene" aria-label="模拟微信，内容均为虚构">
+  <div class="titlebar">
+    <strong>林工</strong><span>导轨座建模</span>
+    <small id="caption">虚构对话</small>
+  </div>
+  <div class="stage">
+   <div id="port" tabindex="0" role="region" aria-label="通过点击或轻划选择两条横线。也可用方向键移动，回车确认。">
+     <img id="chat" alt="一段客户要求用新版图纸替换旧图的虚构对话" draggable="false">
+   </div>
+   <canvas id="ink" aria-hidden="true"></canvas>
+   <div class="bubble" id="status" role="status" aria-live="polite" hidden><svg viewBox="0 0 220 180" fill="none" stroke-linecap="round" stroke-linejoin="round"><path id="rad" stroke-width="10"/><g id="num"><path d="M145 59C154 50 166 48 174 54C181 59 180 69 171 75C183 80 191 89 191 99C191 115 178 126 163 126C153 126 144 122 138 114" stroke-width="9.5"/><path d="M172 75C164 79 157 81 149 81" stroke-width="6.5"/></g></svg><span></span></div>
+   <section id="received" hidden>
+    <div class="receipt"><span id="total"></span><small>模拟粘贴</small></div>
+    <button id="output" title="保存示例长图"><img alt="已选片段的长图与对应编号" id="export"></button>
+    <div id="attachments"></div>
+   </section>
+  </div>
+ </section>
+ <footer><span>离线演示　·　桌面版没有主窗口</span><span>在微信按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd> 唤出横线</span></footer>
+</main>
+<script>const sample=@@DATA@@
+@@CONTROLLER@@</script>
+</html>

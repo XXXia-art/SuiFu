@@ -40,3 +40,4 @@ obj/
 !/build/logo.ico
 !/build/package.py
 !/build/vectors.py
+!/build/Shortcut.csproj

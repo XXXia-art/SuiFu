@@ -95,14 +95,17 @@ def run(b):
     def finger(kind,y=None):
         pts=[] if y is None else [{'x':180, 'y':y}]
         client.send('Input.dispatchTouchEvent',{'type':kind,'touchPoints':pts})
+    # Native kinetic scrolling can continue well after touchEnd. Wait
+    # for the scrollend event before testing the next independent gesture.
+    t.evaluate("()=>{window.panEnded=false;port.addEventListener('scrollend',()=>window.panEnded=true,{once:true})}")
     finger('touchStart',605)
     for i in range(1,11):
         finger('touchMove',605-i*17)
         t.evaluate('new Promise(requestAnimationFrame)')
     finger('touchEnd')
-    t.wait_for_function("()=>port.scrollTop>25")
+    t.wait_for_function("()=>port.scrollTop>25&&window.panEnded")
     assert t.evaluate('start!==null&&!finished'), 'Scroll committed the end line'
-    t.click('#restart')
+    t.tap('#restart')
     t.wait_for_function('()=>port.scrollTop===0')
     t.touchscreen.tap(*a);assert t.evaluate('start!==null&&!finished')
     t.touchscreen.tap(*d);t.locator('#actions:visible').wait_for()

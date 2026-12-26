@@ -1,33 +1,42 @@
-import os,sys,zipfile,hashlib,shutil
+"""Reproducible portable and complete source archives. No network or upload."""
 from pathlib import Path as P
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+import os,shutil,hashlib
 os.chdir(P(__file__).resolve().parents[1])
 out=P(os.environ.get('OUTPUT_DIR','deliver'));out.mkdir(parents=True,exist_ok=True)
-prefix='SuiFu-0.6'
+prefix='SuiFu-0.7-'
 def pack(name,files):
- zpath=out/name
- with zipfile.ZipFile(zpath,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=6) as z:
-  for name,file in files.items():
-   data=file if isinstance(file,bytes) else P(file).read_bytes()
-   z.writestr(name,data)
- with zipfile.ZipFile(zpath) as z:
-  assert not z.testzip()
-  print(zpath,len(z.namelist()),zpath.stat().st_size)
- return zpath
-def txt(f):return ('\ufeff'+P(f).read_text().replace('\n','\r\n')).encode()
-notice='''Tesseract.js 6.0.1 and Tesseract.js core. The bundled worker has been modified to use language codes when initializing offline trained data.\nhttps://github.com/naptha/tesseract.js\nhttps://github.com/naptha/tesseract.js-core\nTesseract tessdata_best (chi_sim / eng)\nhttps://github.com/tesseract-ocr/tessdata_best\n'''
-for n in ['tesseract.js-core/LICENSE','tesseract.js/dist/worker.min.js.LICENSE.txt','tesseract.js/dist/tesseract.min.js.LICENSE.txt','fflate/LICENSE']:
- notice+='\n'+n+'\n'+P('web/node_modules',n).read_text()
-docs={'使用说明.txt':txt('build/guide.txt'),'许可/前端组件.txt':notice.encode()}
-bins={p.name:p for p in P('build/bin').iterdir() if p.suffix in ('.dll','.exe')}
-docs.update({'许可/'+p.name:p for p in P('build/bin').glob('*.txt')})
-bins.update(docs)
-bins.update({'两线选段演示.html':'build/line-demo.html','本地收件测试.html':'build/receive.html','离线网页版.html':'build/app.html'})
-for n in ['导轨座-B.png','旧方案-A.png','验收要求.pdf','用料清单.csv']:bins['练习原件/'+n]=P('web/media')/n
-bins['练习聊天长图.png']=P('web/media/含清单订单.png')
-main=pack(prefix+'-Windows-x64.zip',bins)
-src=docs.copy()
-for n in ['.gitignore','.gitattributes','docs/*.png','source/*.cs','source/app.manifest','web/*.js','web/*.json','web/base.html','web/line-demo.html','web/build.py','web/media/*','tests/*.py','tests/*.cs','tests/*.csproj','tests/订单记录.png','README.md','build_sdk.py','build/guide.txt','build/logo.ico','build/*.csproj','build/icon.py','build/vectors.py','build/package.py','build/checkdrop.py']:
- for q in P('.').glob(n):src[q.as_posix()]=q
-repo=pack(prefix+'-Source.zip',src)
-for f,n in [('two-lines.png','Preview.png'),('line-demo.html','Lines.html'),('line-example.png','Selected.png'),('line-example.zip','Selected.zip'),('app.html','Offline.html'),('bulkExample.png','Example.png'),('bulkExample.zip','Example.zip'),('receive.html','Receive.html')]:
- shutil.copyfile('build/'+f,out/(prefix+'-'+n))
+ path=out/(prefix+name)
+ with ZipFile(path,'w') as z:
+  for key,src in sorted(files.items()):
+   info=ZipInfo(key,(2026,12,26,0,0,0))
+   info.create_system=0;info.external_attr=32
+   z.writestr(info,P(src).read_bytes(),compress_type=ZIP_DEFLATED,compresslevel=8)
+ with ZipFile(path) as z:
+  assert z.testzip() is None and len(z.namelist())==len(files)
+ print(path,len(files),path.stat().st_size)
+exe=P('build/bin/SuiFu.exe')
+guide=P('使用说明.txt')
+assert guide.read_bytes()==('\ufeff'+P('build/guide.txt').read_text().replace('\n','\r\n')).encode()
+raw=exe.read_bytes()
+assert raw[:2]==b'MZ' and b'WebView2' not in raw and b'ShortcutPort' in raw and b'Microsoft.Web' not in raw
+pack('Windows-x64.zip',{'SuiFu.exe':exe,'使用说明.txt':guide})
+source={}
+for pattern in ['.gitignore','.gitattributes','README.md','使用说明.txt','build_sdk.py','docs/*.png','许可/*.txt',
+    'source/*.cs','source/app.manifest','shortcut/*.cs','shortcut/*.py','shortcut/*.ico','shortcut/*.bin','shortcut/*.svg','shortcut/app.manifest',
+    'demo/*.py','demo/*.css','demo/*.js','demo/*.html','web/*.js','web/*.json','web/base.html','web/line-demo.html','web/build.py','web/media/*',
+    'tests/*.py','tests/*.cs','tests/*.csproj','tests/订单记录.png','build/guide.txt','build/logo.ico','build/*.csproj',
+    'build/icon.py','build/vectors.py','build/package.py','build/checkdrop.py']:
+ for p in sorted(P('.').glob(pattern)):
+  if p.is_file():source[p.as_posix()]=p
+pack('Source.zip',source)
+for origin,target in [('docs/preview.png','Preview.png'),('docs/icon.png','Icon.png'),('docs/selected.png','Selected.png'),
+                    ('build/gesture.html','Gesture.html'),('build/gesture.mp4','Motion.mp4')]:
+ if P(origin).is_file():shutil.copyfile(origin,out/(prefix+target))
+example=P('build/quiet-example')
+if example.is_dir():
+ names=['01_聊天记录.png','02_导轨座-B.png','03_验收要求.pdf']
+ for n in names[1:]:assert (example/n).read_bytes()==P('web/media',n[3:]).read_bytes()
+ pack('Selected.zip',{n:example/n for n in names})
+(out/(prefix+'SHA256.txt')).write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n'
+ for p in sorted(out.glob(prefix+'*')) if p.is_file() and not p.name.endswith('SHA256.txt')),encoding='utf-8')

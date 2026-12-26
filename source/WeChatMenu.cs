@@ -78,8 +78,13 @@ namespace SuiFu {
             return !token.IsCancellationRequested&&Win.GetForegroundWindow()==target&&Owner(target,pid)
                 &&Win.GetWindowRect(target,out b)&&b.left==geometry.left&&b.top==geometry.top&&b.right==geometry.right&&b.bottom==geometry.bottom;
         }
+        void CheckClipboard(){
+            if(result.ExpectedClipboard.HasValue&&result.ExpectedClipboard.Value!=Win.GetClipboardSequenceNumber())
+                throw new InvalidOperationException("剪贴板已有新内容，已停止取件。");
+        }
         void Guard(){
             token.ThrowIfCancellationRequested();
+            CheckClipboard();
             if(!Foreground()||!Win.ValidTarget(area,target))throw new InvalidOperationException("聊天窗口切换、移动或被遮挡，已停止取件。");
         }
         static IntPtr XY(int x,int y){return new IntPtr((x&65535)|((y&65535)<<16));}

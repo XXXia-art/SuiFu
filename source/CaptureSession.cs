@@ -6,12 +6,22 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Timer=System.Windows.Forms.Timer;
 namespace SuiFu {
+    // Only the optional classic build supplies a toolbar. The shortcut
+    // build never creates one and needs no free space next to the chat.
+    interface ICaptureMeter:IDisposable {
+        event Action<bool> End;
+        void Show();
+        void Hide();
+        void Retrieving();
+        void UpdateInfo(string text,bool alert);
+    }
     sealed class CaptureSession:IDisposable {
-        readonly Form host;
+        readonly Control host;
+        public event Action Collecting;
         readonly Rectangle area;
         readonly IntPtr target;
         readonly Win.Rect previous;
-        readonly Meter meter;
+        readonly ICaptureMeter meter;
         readonly Timer timer;
         Stitch stack;
         readonly LineOverlay picker;
@@ -21,7 +31,7 @@ namespace SuiFu {
         ChatRange range;
         Frame displayed;
         DateTime lastMotion=DateTime.MinValue;
-        bool lineCommitted;
+        bool lineCommitted,cancelledByUser;
         int queuedWheel;
         int? pendingLine;
         readonly uint pid;
@@ -37,20 +47,23 @@ namespace SuiFu {
         DateTime started=Win.UtcNow;
         string msg="";
         DateTime msgUntil=DateTime.MinValue;
-        public CaptureSession(Form owner,Rectangle area,Rectangle display,bool autoRequested,SelectionBatch selection=null,IntPtr chat=default(IntPtr)){
+        public CaptureSession(Control owner,Rectangle area,bool autoRequested,SelectionBatch selection=null,IntPtr chat=default(IntPtr),
+                              Func<ICaptureMeter> toolbar=null,uint? initialClipboard=null){
             host=owner;this.area=area;
             middle=new Point(area.X+area.Width/2,area.Y+area.Height/2);
             target=Win.Root(middle);pid=Win.Pid(target);
             bool lineMode=chat!=IntPtr.Zero;
             if(lineMode&&(chat!=target||Win.GetForegroundWindow()!=target||!WeChatMenu.IsWeChat(target)||selection!=null))
                 throw new InvalidOperationException("请保持同一个微信窗口在前台。");
-            if(!Win.ValidTarget(area,target)||!Win.GetWindowRect(target,out previous))throw new InvalidOperationException("请在同一个聊天窗口内框选，去掉边缘和悬浮窗口。");
+            if(!lineMode&&toolbar==null)throw new ArgumentException("A manual rectangle needs a toolbar.");
+            if(!Win.ValidTarget(area,target)||!Win.GetWindowRect(target,out previous))
+                throw new InvalidOperationException(lineMode?"消息区被遮挡，请移开悬浮窗口。":"请在同一个聊天窗口内框选，去掉边缘和悬浮窗口。");
             displayed=Win.Capture(area);
             if(!lineMode)stack=new Stitch(displayed);
             selected=selection;requested=autoRequested&&selected==null;
             if(selected!=null)selected.Bind(result);
-            clipboardBefore=Win.GetClipboardSequenceNumber();
-            meter=new Meter(area,display,lineMode);
+            clipboardBefore=initialClipboard??Win.GetClipboardSequenceNumber();
+            meter=toolbar==null?null:toolbar();
             if(lineMode){
                 picker=new LineOverlay(area);
                 wheelTarget=Win.WindowFromPoint(middle);
@@ -62,7 +75,7 @@ namespace SuiFu {
                     lastMotion=Win.UtcNow;
                     timer.Interval=30;
                 };
-                meter.End+=keep=>{
+                if(meter!=null)meter.End+=keep=>{
                     if(!keep){Handle(false);return;}
                     if(reading||ended)return;
                     lines=null;stack=null;alert=null;uncertain=false;queuedWheel=0;pendingLine=null;
@@ -76,7 +89,7 @@ namespace SuiFu {
             hotF8=picker==null&&Win.RegisterHotKey(host.Handle,410,0x4000,(uint)Keys.F8);
             hotEsc=Win.RegisterHotKey(host.Handle,411,0x4000,(uint)Keys.Escape);
             hotF6=picker==null&&selected==null&&Win.RegisterHotKey(host.Handle,412,0x4000,(uint)Keys.F6);
-            meter.Show();
+            if(meter!=null)meter.Show();
             if(picker!=null)picker.PaintFrame(displayed,null,false);
             RefreshStatus();timer.Start();
             return finished.Task;
@@ -97,6 +110,11 @@ namespace SuiFu {
         void ShowHint(string message){msg=message;msgUntil=Win.UtcNow.AddSeconds(2.6);RefreshStatus();}
         void RefreshStatus(){
             if(ended)return;
+            if(meter==null){
+                if(!reading)picker.Hint(alert!=null?(alert.Contains("上限")?"已达上限，请回滚":"未接上，请回滚"):
+                    Win.UtcNow<msgUntil?msg:null);
+                return;
+            }
             if(picker!=null&&!reading){
                 string start=lines==null?"":lines.StartInView<0?"起点在上方":lines.StartInView>area.Height?"起点在下方":"已定起点";
                 string help=lines==null?"单击第一条消息边缘，标记起点":start+" · 滚动后单击终点";
@@ -187,7 +205,7 @@ namespace SuiFu {
             if(!pendingLine.HasValue)return false;
             if(uncertain){pendingLine=null;msgUntil=DateTime.MinValue;return false;}
             if((Win.UtcNow-lastMotion).TotalMilliseconds<115){
-                timer.Interval=65;ShowHint("正在确认横线位置…");
+                timer.Interval=65;if(meter!=null)ShowHint("正在确认横线位置…");
                 return false;
             }
             int held=pendingLine.Value;pendingLine=null;
@@ -249,8 +267,9 @@ namespace SuiFu {
             var worker=new Thread(()=>{
                 try{
                     var plan=new Walk(stack,pixels,range);
+                    dest.ExpectedClipboard=clipboardBefore;
                     var ui=new WeChatMenu(target,area,previous,plan,dest,ct,text=>{
-                        if(!ct.IsCancellationRequested&&!host.IsDisposed)host.BeginInvoke((Action)(()=>{
+                        if(meter!=null&&!ct.IsCancellationRequested&&!host.IsDisposed)host.BeginInvoke((Action)(()=>{
                             if(!ended&&reading)meter.UpdateInfo(text,false);
                         }));
                     });
@@ -271,7 +290,7 @@ namespace SuiFu {
         }
         public async void Handle(bool keep){
             if(ended)return;
-            if(reading){if(!keep){stop.Cancel();meter.UpdateInfo("正在停止取件，保留长截图…",false);}return;}
+            if(reading){if(!keep){cancelledByUser=true;stop.Cancel();meter?.UpdateInfo("正在停止取件，保留长截图…",false);}return;}
             timer.Stop();
             if(!keep){CloseMeter();finished.TrySetResult(null);return;}
             reading=true;
@@ -291,7 +310,8 @@ namespace SuiFu {
                 if(picker==null)range=new ChatRange(0,stack.Height);
                 else if(!lineCommitted||uncertain)throw new InvalidOperationException("请先确定起点和终点。");
                 int[] pixels=stack.Finish();
-                byte[] bytes=Win.Png(stack.Width,range.Height,range.Crop(pixels,stack.Width));
+                int[] crop=range.Crop(pixels,stack.Width);
+                byte[] bytes=Win.Png(stack.Width,range.Height,crop);
                 if(bytes.Length>Formats.ImagesMax)throw new InvalidOperationException("长图超过 20 MB，请分段截取。");
                 Outcome export=result;
                 if(selected!=null){
@@ -299,7 +319,8 @@ namespace SuiFu {
                     if(reason.Length>0)reasons.Add(reason);
                     export.CheckedAll=reasons.Count==0;
                 }else if(requested&&WeChatMenu.IsWeChat(target)&&!uncertain){
-                    meter.Retrieving();
+                    meter?.Retrieving();
+                    Collecting?.Invoke();
                     var working=new Outcome();
                     working.Files.AddRange(result.Files);
                     string status=await Collect(working,pixels);
@@ -313,21 +334,23 @@ namespace SuiFu {
                         if(missing>0)reasons.Add("有 "+missing+" 处附件需要核对。");
                     }
                 }else if(requested&&!uncertain)reasons.Add("未检测到 Windows 微信，可拖入原件匹配。");
+                if(cancelledByUser&&meter==null){CloseMeter();finished.TrySetResult(null);return;}
                 export.Top=0;export.LineMode=picker!=null;
                 if(export.LineMode&&!requested)reasons.Add("已按两条横线截取。未启用回看取件，可自行粘贴附件。");
-                if(export.LineMode&&requested&&export.CheckedAll&&export.Seen.Rows.Count==0&&Win.GetClipboardSequenceNumber()!=clipboardBefore)
-                    reasons.Add("剪贴板已更新，已保留新内容。请手动复制长图。");
+                if(requested&&export.ExpectedClipboard.HasValue&&Win.GetClipboardSequenceNumber()!=export.ExpectedClipboard.Value)
+                    reasons.Add("剪贴板已更新，未整批复制。");
                 export.Frames=stack.Count;export.Width=stack.Width;export.Height=range.Height;
                 export.Warning=reasons.Count>0;
                 export.Notice=String.Join(" ",reasons);
-                export.ClipboardEnd=selected==null?Win.GetClipboardSequenceNumber():selected.Sequence;
+                export.ClipboardEnd=selected==null?(export.ExpectedClipboard??clipboardBefore):selected.Sequence;
+                if(meter==null&&export.Files.Count>0)export.ChatPixels=crop;
                 export.Files.Insert(0,new Asset("聊天截图.png",bytes));
                 CloseMeter();
                 finished.TrySetResult(export);
             }catch(Exception e){CloseMeter();finished.TrySetException(e);}
         }
         void CloseMeter(){
-            ended=true;stop.Cancel();Unregister();if(picker!=null)picker.Hide();meter.Hide();
+            ended=true;stop.Cancel();Unregister();if(picker!=null)picker.Hide();meter?.Hide();
         }
         void Unregister(){
             if(hotF8)Win.UnregisterHotKey(host.Handle,410);
@@ -337,7 +360,7 @@ namespace SuiFu {
         }
         public void Dispose(){
             if(!ended)Handle(false);
-            Unregister();timer.Dispose();meter.Dispose();if(picker!=null)picker.Dispose();
+            Unregister();timer.Dispose();meter?.Dispose();if(picker!=null)picker.Dispose();
             // A timed-out accessibility provider can still be returning.
         }
     }

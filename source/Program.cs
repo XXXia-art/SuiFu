@@ -264,7 +264,7 @@ namespace SuiFu {
                     if(disposed)return;
                     try{Win.DwmFlush();}catch{}
                 }
-                using(session=new CaptureSession(this,area,monitor,requested,selection,chatWindow)){
+                using(session=new CaptureSession(this,area,requested,selection,chatWindow,()=>new Meter(area,monitor,lineMode))){
                     result=await session.Run();
                 }
             }catch(InvalidOperationException ex){error=ex.Message;}

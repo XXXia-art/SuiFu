@@ -36,6 +36,18 @@ namespace SuiFu {
             Require(size>0&&size<=Formats.Limit(name)&&size+total<=Max);
             part=new byte[size];at=0;pendingName=name;
         }
+        // Files collected in-process need no base64 or extra 100 MB copy.
+        internal static Packet FromNative(IList<Asset> source){
+            var p=new Packet();
+            p.Begin("selection",source.Count);
+            foreach(var f in source){
+                Require(f!=null&&f.Bytes!=null&&Asset.SafeName(f.Name)&&Asset.Valid(f.Name,f.Bytes));
+                Require(f.Name.StartsWith((p.Count+1).ToString("00")+"_")&&(p.Count!=0||f.Name=="01_聊天记录.png"));
+                Require(f.Bytes.Length<=Max-p.total);
+                p.files.Add(f);p.total+=f.Bytes.Length;
+            }
+            p.Seal();return p;
+        }
         public void Add(byte[] bytes) {
             Require(!Ready&&part!=null&&bytes!=null&&bytes.Length>0&&bytes.Length<=768*1024&&bytes.Length<=part.Length-at);
             Buffer.BlockCopy(bytes,0,part,at,bytes.Length);at+=bytes.Length;

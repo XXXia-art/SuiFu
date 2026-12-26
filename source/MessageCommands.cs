@@ -115,12 +115,18 @@ namespace SuiFu {
             bool allowSave=popup.save!=null;
             string method="复制";
             var before=Win.GetClipboardSequenceNumber();
+            try{CheckClipboard();}catch{Dismiss(popup);throw;}
             if(popup.copy!=null&&!item.video){
                 if(InvokeMenu(popup,false)){
                     for(int i=0;i<18;i++){
                         Pause(65);var after=Win.GetClipboardSequenceNumber();
                         if(after==before)continue;
                         if(!Owner(Win.GetClipboardOwner(),pid))throw new InvalidOperationException("剪贴板已被其他程序更改，停止取件。");
+                        if(result.ExpectedClipboard.HasValue){
+                            if(result.ExpectedClipboard.Value!=before&&result.ExpectedClipboard.Value!=after)
+                                throw new InvalidOperationException("取件期间剪贴板多次变化，已停止。");
+                            result.ExpectedClipboard=after;
+                        }
                         var temp=new List<Asset>();
                         int count=FilesIn.FromClipboard(temp,pid,after,item.image,item.name,false);
                         if(count==0)continue;

@@ -105,7 +105,7 @@ namespace SuiFu {
         public static List<string> saved=new(),copied=new();
         public static IntPtr GetForegroundWindow()=>new IntPtr(front);
         public static bool ValidTarget(Rectangle r,IntPtr handle)=>handle.ToInt32()==1&&front==1;
-        public static bool GetWindowRect(IntPtr handle,out Rect bounds){bounds=new Rect{left=0,top=0,right=w,bottom=view};return true;}
+        public static bool GetWindowRect(IntPtr handle,out Rect bounds){bounds=new Rect{left=0,top=0,right=w,bottom=view+(PortTests.On?110:0)};return true;}
         public static uint Pid(IntPtr handle)=>(uint)(handle.ToInt32() is 1 or 2 or 3?10:99);
         public static IntPtr GetClipboardOwner()=>new IntPtr(scenario=="owner"?9:1);
         public static uint GetClipboardSequenceNumber()=>seq;
@@ -162,7 +162,7 @@ namespace SuiFu {
             }
             if(msg!=0x7b)throw new Exception("unexpected mouse message");
             var p=new Point(b.ToInt32()&65535,b.ToInt32()>>16);
-            var hit=Chat.Children.Single(c=>c.BoundingRectangle.Contains(p));
+            var hit=Chat.Children.Single(c=>c.ControlType==ControlType.ListItem&&c.BoundingRectangle.Contains(p));
             if(hit.File.Length==0||hit.BoundingRectangle.Top<0||hit.BoundingRectangle.Bottom>view)throw new Exception("touched text or clipped row");
             front=2;
             var menu=Desktop.Add(new AutomationElement{NativeWindowHandle=2,ControlType=ControlType.Menu,ClassName="mmui::XMenu",BoundingRectangle=new Rectangle(p.X,p.Y,220,230)});

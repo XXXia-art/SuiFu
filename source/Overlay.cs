@@ -53,7 +53,7 @@ namespace SuiFu {
         }
         protected override void OnKeyDown(KeyEventArgs e){if(e.KeyCode==Keys.Escape)DialogResult=DialogResult.Cancel;else base.OnKeyDown(e);}
     }
-    sealed class Meter:Form {
+    sealed class Meter:Form,ICaptureMeter {
         public event Action<bool> End;
         readonly Label info;
         readonly Button done,cancel;

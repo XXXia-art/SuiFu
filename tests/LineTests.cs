@@ -171,5 +171,7 @@ static class LineTests {
         Must(!packet.MatchesSingleChat(new Asset("聊天截图.png",bad))&&!packet.MatchesSingleChat(null),"wrong chat");
         Console.WriteLine("PASS exact screenshot-only transfer.");
         LineSessionTests.Run();
+        NativeTests.Run();
+        PortTests.Run();
     }
 }

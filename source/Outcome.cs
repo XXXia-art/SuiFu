@@ -20,6 +20,8 @@ namespace SuiFu {
         public int SelectionCount;
         public bool CheckedAll,LineMode;
         public uint ClipboardEnd;
+        // May advance only for an explicit WeChat copy from this capture.
+        public uint? ExpectedClipboard;
         public void Link(Asset file,Rectangle row){
             List<Rectangle> hits;
             if(!Rows.TryGetValue(file,out hits))Rows[file]=hits=new List<Rectangle>();
@@ -35,6 +37,8 @@ namespace SuiFu {
             }
             return boxes.ToArray();
         }
+        // The shortcut build keeps the unscaled crop for an outside margin.
+        public int[] ChatPixels;
         public int Frames,Height,Width;
         public string Notice;
         public bool Warning;

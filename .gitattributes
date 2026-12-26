@@ -5,3 +5,5 @@
 *.csv -text
 *.txt -text
 使用说明.txt -text whitespace=cr-at-eol
+
+*.bin binary
