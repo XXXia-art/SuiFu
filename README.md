@@ -1,6 +1,25 @@
 # 随附下载
 
-[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.5.0 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.5.0) · [使用说明](https://github.com/XXXia-art/SuiFu/blob/v0.5.0/build/guide.txt)
+[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.7.0 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.0) · [使用说明](https://github.com/XXXia-art/SuiFu/blob/v0.7.0/build/guide.txt)
+
+## v0.7.0 · 快捷键版
+
+**[下载 SuiFu-0.7-Windows-x64.zip（约 149 KB）](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.7.0/SuiFu-0.7-Windows-x64.zip)**
+
+也可以打开[压缩包文件页](v0.7.0/SuiFu-0.7-Windows-x64.zip)，点右上角的 **Download raw file**。请使用 Windows 10 / 11 x64 和 .NET Framework 4.8。此试用版未签名。
+
+1. 先退出旧版随附。右键点压缩包，选择「全部解压」，双击 **SuiFu.exe**。它会在后台等待，没有主窗口或托盘图标。再次运行同一程序会退出。
+2. 在 Windows 微信里按 **Ctrl + Alt + L**，点第一条消息上方的空隙，滚到另一端，再点最后一条消息下方的空隙。选段中按 **Esc** 可取消。
+3. 保持微信在前台，等蓝色的勾出现。核对附件数，再到 AI 对话框按 **Ctrl + V**。若未出现勾，请先不要粘贴。
+
+自动取件依赖微信可用的复制或另存为功能，可能滚动聊天、改变剪贴板或漏件。这一版通过了模拟测试，实际 Windows 微信与 AI 客户端的组合仍待实机验证。建议先用文件传输助手试一张图和一份 PDF。
+
+| 其他文件 | 用途 |
+| --- | --- |
+| [10 秒演示](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.7.0/SuiFu-0.7-Motion.mp4) | 看两条线如何选段和复制 |
+| [离线交互演示](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.7.0/SuiFu-0.7-Gesture.html) | 保存后用浏览器体验虚构对话，无需微信 |
+| [导出示例](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.7.0/SuiFu-0.7-Selected.zip) | 一张聊天长图、图纸和 PDF |
+| [SHA-256 校验值](v0.7.0/SHA256SUMS.txt) | 核对本版四个下载文件 |
 
 ## v0.5.0 · Windows 试用版
 
