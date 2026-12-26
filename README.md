@@ -1,4 +1,10 @@
-# 随附 SuiFu
+<h1 align="center">随附 SuiFu</h1>
+
+<p align="center">
+  <img src="docs/chatgpt-dog.png" width="192" alt="一只系着花纹方巾的黑白小狗，拿着手机微笑">
+</p>
+
+<p align="center"><strong>嘿，chatgpt，chatgpt，帮我和客户对接一下</strong></p>
 
 **在微信里点两处，在 AI 对话框里粘贴一次。** 随附 0.8 把这段聊天截成一张长图，按顺序附上能从微信取到并核对的原件。文字、图片缩略图和文件卡片都留在原来的位置。
 
