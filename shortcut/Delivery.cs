@@ -48,22 +48,10 @@ namespace SuiFu {
                 job.ScreenshotOnly=r.AllowScreenshotOnly&&!r.CheckedAll&&!r.Warning&&
                     String.IsNullOrEmpty(r.Notice)&&r.Files.Count==1&&r.Rows.Count==0&&
                     r.Seen.Rows.Count==0&&!r.Seen.Overflow&&r.Seen.Unresolved==0&&
-                    r.SelectionCount==0&&r.ExplicitBatch==null&&r.ExpectedClipboard==r.ClipboardEnd;
+                    r.SelectionCount==0&&r.ExpectedClipboard==r.ClipboardEnd;
                 return job;
             }
-            if(r.SelectionCount!=0||r.ExplicitBatch!=null){
-                // Explicit selection is an independent mode. Keep the exact
-                // order and duplicates, never infer a pin from a filename.
-                var batch=r.ExplicitBatch;
-                if(!ok||batch==null||!batch.Matches(r)||r.Seen.Rows.Count!=0||r.Rows.Count!=0)return job;
-                foreach(var f in r.Files.Skip(1)){
-                    if(!Asset.Valid(f.Name,f.Bytes)||f.Name.Length>152)
-                        throw new InvalidDataException("附件名称或内容无效");
-                    job.Files.Add(new Asset((job.Files.Count+1).ToString("00")+"_"+f.Name,f.Bytes));
-                }
-                job.Complete=true;
-                return job;
-            }
+            if(r.SelectionCount!=0)return job;
             long total=0;
             foreach(var row in r.Seen.Rows.OrderBy(x=>x.bounds.Top).ThenBy(x=>x.bounds.Left)){
                 if(!Verified(r,row)){ok=false;continue;}

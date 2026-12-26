@@ -147,7 +147,7 @@ static class LineTests {
     }
     const string A="旧方案-A.png",B="导轨座-B.png",Pdf="验收要求.pdf",Csv="用料清单.csv";
     public static void Run(){
-        Panes();LayoutTests.Run();LayoutTests.Resolve();LayoutTests.WideScroll();Init();Core();
+        Panes();WindowTests.Run();LayoutTests.Run();LayoutTests.Resolve();LayoutTests.WideScroll();Init();Core();
         Pick(482,1176,0,918,new[]{B,Pdf},false,"lineDown");
         Pick(1176,482,918,0,new[]{B,Pdf},false,"lineUp");
         Pick(482,1176,320,714,new[]{B,Pdf},false,"lineTurn",true);

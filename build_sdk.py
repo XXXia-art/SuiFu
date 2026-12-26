@@ -35,6 +35,8 @@ if a.classic:
  for path in [*managed,wv/'runtimes/win-x64/native/WebView2Loader.dll']:shutil.copyfile(path,out/path.name)
  for doc in ['NOTICE.txt','LICENSE.txt']:shutil.copyfile(wv/doc,out/('WebView2-'+doc))
 else:
+ libs.extend(['PresentationCore','PresentationFramework','System.Xaml','WindowsFormsIntegration'])
+ extras.append('-resource:shortcut/Island.xaml,Island')
  sources=[p for p in sources if p.name not in ('Program.cs','Overlay.cs')]+sorted(P('shortcut').glob('*.cs'))
 mrefs=['-r:'+str(net/(s+'.dll')) for s in libs]
 run('dotnet',compiler,'-nologo','-optimize+','-platform:x64','-langversion:7.3','-noconfig','-nostdlib+','-utf8output','-deterministic+','-warn:4','-target:winexe','-out:'+str(out/'SuiFu.exe'),'-win32manifest:'+manifest,'-win32icon:'+('build/logo.ico' if a.classic else 'shortcut/SuiFu.ico'),*mrefs,*extras,*sources)

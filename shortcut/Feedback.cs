@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace SuiFu {
-    // A transient, click-through ink mark. Neither this nor the guide takes
+    // A transient, click-through receipt. Neither this nor the guide takes
     // focus. The marker for ongoing work must remain OUTSIDE captured pixels.
     internal sealed class Feedback:Form {
         [StructLayout(LayoutKind.Sequential,Pack=1)]
@@ -21,7 +21,7 @@ namespace SuiFu {
         [DllImport("gdi32.dll")]static extern bool DeleteObject(IntPtr h);
         readonly Timer animation=new Timer{Interval=16};
         readonly Stopwatch clock=new Stopwatch();
-        readonly bool motion=Penmanship.Animate;
+        readonly bool motion=SystemInformation.IsMenuAnimationEnabled&&!SystemInformation.HighContrast;
         readonly string message;
         readonly bool warning,busy;
         readonly int duration;
@@ -33,10 +33,10 @@ namespace SuiFu {
             FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
             StartPosition=FormStartPosition.Manual;ShowInTaskbar=false;TopMost=true;
             d=1;try{d=Math.Max(1,Math.Min(3,GetDpiForWindow(Win.GetForegroundWindow())/96f));}catch{}
-            face=new Font(warning?"Microsoft YaHei UI":"SimSun",(warning?14:16)*d,FontStyle.Regular,GraphicsUnit.Pixel);
+            face=new Font("Microsoft YaHei UI",14*d,FontStyle.Regular,GraphicsUnit.Pixel);
             var screen=Screen.FromPoint(pointer).WorkingArea;
             var measure=TextRenderer.MeasureText(message,face);
-            int w=Math.Min(screen.Width-16,measure.Width+(int)(102*d)),h=(int)(61*d);
+            int w=Math.Min(screen.Width-16,measure.Width+(int)(84*d)),h=(int)(60*d);
             int x=Math.Max(screen.Left+6,Math.Min(screen.Right-w-6,pointer.X-w/2));
             int y=pointer.Y+(int)(12*d);
             if(y+h>screen.Bottom)y=pointer.Y-h-(int)(12*d);
@@ -86,17 +86,17 @@ namespace SuiFu {
                 g.Clear(Color.Transparent);
                 var box=new RectangleF(9*d,7*d,Width-18*d,Height-20*d);
                 bool high=SystemInformation.HighContrast;
-                Color text=high?SystemColors.WindowText:Penmanship.Ink;
-                Color color=high?text:warning?Penmanship.Ochre:Penmanship.Blue;
+                Color text=high?SystemColors.WindowText:Color.FromArgb(249,249,252);
+                Color color=high?text:warning?Color.FromArgb(255,192,111):Color.FromArgb(96,229,197);
                 for(int i=7;i>0&&!high;i--){
                     var shadow=box;shadow.Inflate(i*d,i*d);shadow.Offset(0,3*d);
                     using(var path=Capsule(shadow))
-                    using(var brush=new SolidBrush(Color.FromArgb(3+(8-i),52,44,24)))g.FillPath(brush,path);
+                    using(var brush=new SolidBrush(Color.FromArgb(3+(8-i),9,11,22)))g.FillPath(brush,path);
                 }
                 using(var path=Capsule(box))
-                using(var paper=new LinearGradientBrush(box,high?SystemColors.Window:Color.FromArgb(255,253,246),
-                          high?SystemColors.Window:Penmanship.Paper,90f))
-                using(var rim=new Pen(high?text:Color.FromArgb(68,145,118,74),d)){
+                using(var paper=new LinearGradientBrush(box,high?SystemColors.Window:Color.FromArgb(31,32,36),
+                          high?SystemColors.Window:Color.FromArgb(12,13,16),90f))
+                using(var rim=new Pen(high?text:Color.FromArgb(54,255,255,255),d)){
                     g.FillPath(paper,path);g.DrawPath(rim,path);
                 }
                 float mid=box.Y+box.Height/2;
@@ -106,7 +106,20 @@ namespace SuiFu {
                         g.DrawLine(stroke,box.Left+22*d,mid-4*d,box.Left+22*d,mid+.5f*d);
                         g.DrawLine(stroke,box.Left+22*d,mid+4*d,box.Left+22*d,mid+4.1f*d);
                     }
-                }else Penmanship.Draw(g,box.Left+9*d,mid-11.5f*d,28*d,color,busy?0:progress);
+                }else if(busy){
+                    using(var dot=new SolidBrush(color))for(int i=0;i<3;i++)
+                        g.FillEllipse(dot,box.Left+(14+i*6)*d,mid-2*d,4*d,4*d);
+                }else{
+                    // A short, fixed check. The line itself never animates.
+                    var a=new PointF(box.Left+15*d,mid);
+                    var b=new PointF(box.Left+20*d,mid+5*d);
+                    var c=new PointF(box.Left+30*d,mid-6*d);
+                    using(var stroke=new Pen(color,2.6f*d){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                        float u=Math.Min(1,progress*3),v=Math.Max(0,(progress-1f/3)*1.5f);
+                        g.DrawLine(stroke,a,new PointF(a.X+(b.X-a.X)*u,a.Y+(b.Y-a.Y)*u));
+                        if(v>0)g.DrawLine(stroke,b,new PointF(b.X+(c.X-b.X)*v,b.Y+(c.Y-b.Y)*v));
+                    }
+                }
                 var label=new RectangleF(box.Left+43*d,box.Top,box.Width-53*d,box.Height);
                 using(var brush=new SolidBrush(text))
                 using(var format=new StringFormat{LineAlignment=StringAlignment.Center,FormatFlags=StringFormatFlags.NoWrap,

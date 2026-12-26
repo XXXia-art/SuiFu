@@ -132,10 +132,18 @@ namespace SuiFu {
         }
         public static void Refresh(){
             Chat.Children.Clear();
+            var list=new AutomationElement{ControlType=ControlType.List,AutomationId="chat_message_list",
+                Name=scenario=="contacts"?"会话":"消息",BoundingRectangle=new Rectangle(0,0,w,view)};
+            if(scenario=="displaced")list.BoundingRectangle=new Rectangle(240,0,w,view);
             void row(string id,int x,int y,int width,int height,string name,string file){
                 var b=new Rectangle(x,y-at,width,height);
                 if(b.Bottom<=0||b.Top>=view)return;
-                Chat.Add(new AutomationElement{ControlType=ControlType.ListItem,ClassName="mmui::"+id,Name=name,File=file,BoundingRectangle=b});
+                var item=Chat.Add(new AutomationElement{ControlType=ControlType.ListItem,ClassName="mmui::"+id,Name=name,File=file,BoundingRectangle=b});
+                if(scenario=="generic"||scenario=="contacts"||scenario=="displaced"||scenario=="mixed"&&file.EndsWith(".pdf")){
+                    list.Add(item);
+                    item.ClassName=file.Length>0?"mmui::ChatItemView":"";
+                    if(item.Name=="图片")item.Name="[图片]";
+                }
             }
             row("ChatTextItemView",80,52,301,50,"[文件] 不要打包.pdf","");
             row("ChatTextItemView",80,522,354,45,"等一下，刚才发的是旧图，那张作废。","");

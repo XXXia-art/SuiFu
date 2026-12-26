@@ -7,6 +7,11 @@ using System.IO;
 using System.Text;
 namespace SuiFu {
     internal static class Win {
+        [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr window);
+        public static float ScaleAt(Rectangle r){
+            try{return Math.Max(1,Math.Min(4,GetDpiForWindow(GetForegroundWindow())/96f));}
+            catch{return 1;}
+        }
         public static DateTime UtcNow{get{return DateTime.UtcNow;}}
         public static void StartWorker(System.Threading.Thread worker){
             worker.SetApartmentState(System.Threading.ApartmentState.STA);

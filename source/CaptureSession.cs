@@ -29,10 +29,11 @@ namespace SuiFu {
         readonly Point middle;
         ChatLines lines;
         ChatRange range;
-        Frame displayed;
         DateTime lastMotion=DateTime.MinValue;
         bool lineCommitted,cancelledByUser;
         int queuedWheel;
+        bool awaitingFrame;
+        const int MotionInterval=24,QuietInterval=135,SettleMs=96;
         int? pendingLine;
         readonly uint pid;
         readonly Outcome result=new Outcome();
@@ -53,19 +54,15 @@ namespace SuiFu {
             middle=new Point(area.X+area.Width/2,area.Y+area.Height/2);
             target=Win.Root(middle);pid=Win.Pid(target);
             bool lineMode=chat!=IntPtr.Zero;
-            if(lineMode&&(chat!=target||Win.GetForegroundWindow()!=target||!WeChatMenu.IsWeChat(target)||selection!=null&&toolbar!=null))
+            if(lineMode&&(chat!=target||Win.GetForegroundWindow()!=target||!WeChatMenu.IsWeChat(target)||selection!=null))
                 throw new InvalidOperationException("请保持同一个微信窗口在前台。");
             if(!lineMode&&toolbar==null)throw new ArgumentException("A manual rectangle needs a toolbar.");
             if(!Win.ValidTarget(area,target)||!Win.GetWindowRect(target,out previous))
                 throw new InvalidOperationException(lineMode?"消息区被遮挡，请移开悬浮窗口。":"请在同一个聊天窗口内框选，去掉边缘和悬浮窗口。");
-            displayed=Win.Capture(area);
-            if(!lineMode)stack=new Stitch(displayed);
+            if(!lineMode)stack=new Stitch(Win.Capture(area));
             selected=selection;requested=autoRequested&&selected==null;
             skipProvider=providerStalled&&lineMode&&toolbar==null;
-            if(selected!=null){
-                selected.Bind(result);
-                if(lineMode)result.ExplicitBatch=selected;
-            }
+            if(selected!=null)selected.Bind(result);
             clipboardBefore=initialClipboard??Win.GetClipboardSequenceNumber();
             meter=toolbar==null?null:toolbar();
             if(lineMode){
@@ -73,18 +70,13 @@ namespace SuiFu {
                 wheelTarget=Win.WindowFromPoint(middle);
                 picker.Confirm+=MarkLine;
                 picker.Cancel+=()=>Handle(false);
-                picker.ScrollChat+=delta=>{
-                    if(ended||reading||pendingLine.HasValue)return;
-                    queuedWheel=Math.Max(-600,Math.Min(600,queuedWheel+delta));
-                    lastMotion=Win.UtcNow;
-                    timer.Interval=30;
-                };
+                picker.ScrollChat+=Wheel;
                 if(meter!=null)meter.End+=keep=>{
                     if(!keep){Handle(false);return;}
                     if(reading||ended)return;
-                    lines=null;stack=null;alert=null;uncertain=false;queuedWheel=0;pendingLine=null;
+                    lines=null;stack=null;alert=null;uncertain=false;queuedWheel=0;pendingLine=null;awaitingFrame=false;picker.Coasting(false);
                     msgUntil=DateTime.MinValue;
-                    picker.PaintFrame(displayed,null,false);RefreshStatus();
+                    picker.Present(null,false);RefreshStatus();
                 };
             }else meter.End+=Handle;
             timer=new Timer{Interval=105};timer.Tick+=(s,e)=>Tick();
@@ -94,7 +86,7 @@ namespace SuiFu {
             hotEsc=Win.RegisterHotKey(host.Handle,411,0x4000,(uint)Keys.Escape);
             hotF6=picker==null&&selected==null&&Win.RegisterHotKey(host.Handle,412,0x4000,(uint)Keys.F6);
             if(meter!=null)meter.Show();
-            if(picker!=null)picker.PaintFrame(displayed,null,false);
+            if(picker!=null)picker.Present(null,false);
             RefreshStatus();timer.Start();
             return finished.Task;
         }
@@ -116,7 +108,7 @@ namespace SuiFu {
             if(ended)return;
             if(meter==null){
                 if(!reading)picker.Hint(alert!=null?(alert.Contains("上限")?"已达上限，请回滚":"未接上，请回滚"):
-                    Win.UtcNow<msgUntil?msg:selected!=null&&lines==null?"起 · "+selected.Count+" 份已选":null);
+                    Win.UtcNow<msgUntil?msg:null);
                 return;
             }
             if(picker!=null&&!reading){
@@ -136,18 +128,21 @@ namespace SuiFu {
             if(!string.IsNullOrEmpty(alert))line=alert;
             meter.UpdateInfo(line,!String.IsNullOrEmpty(alert));
         }
-        bool TargetUnchanged(){
+        bool SameGeometry(){
             Win.Rect now;
-            return Win.GetWindowRect(target,out now)&&now.left==previous.left&&now.right==previous.right&&now.top==previous.top&&now.bottom==previous.bottom&&Win.ValidTarget(area,target);
+            return Win.GetWindowRect(target,out now)&&now.left==previous.left&&now.right==previous.right&&now.top==previous.top&&now.bottom==previous.bottom;
+        }
+        bool TargetUnchanged(){
+            return SameGeometry()&&Win.ValidTarget(area,target);
         }
         // All acquisition is synchronous on the UI thread while the guide
-        // surface is hidden. A line, its label and the dimming layer may
+        // surface is hidden. A line, its label and the input shield may
         // never become part of either the stitch or the exported pixels.
         Frame ReadPane(){
             picker.Hide();
             try{Win.DwmFlush();}catch{}
             EnsurePane();
-            var frame=Win.Capture(area);
+            var frame=picker.ReadClean(stack==null?null:stack.Last);
             EnsurePane();
             return frame;
         }
@@ -163,43 +158,60 @@ namespace SuiFu {
         void Advance(Frame frame){
             // One alignment per frame. When a gap is open, compare against
             // the last accepted frame, not a screen known to be unrelated.
-            var status=lines==null?Stitch.Match(displayed,frame).Status:lines.Move(frame).Status;
-            displayed=frame;
+            var status=lines.Move(frame).Status;
             if(status!=Quality.Same)lastMotion=Win.UtcNow;
             uncertain=lines!=null&&!lines.Connected;
             alert=!uncertain?null:status==Quality.Limit?"到达长度上限，请回滚或分段选择":"未接上，请往回滚动或重选起点";
         }
+        // Relay the first detent in the input handler. Limit only the travel
+        // between two observations, so a fast burst cannot skip a whole page.
+        void Wheel(int delta){
+            if(ended||reading||pendingLine.HasValue||delta==0)return;
+            if(queuedWheel!=0&&Math.Sign(queuedWheel)!=Math.Sign(delta))queuedWheel=0;
+            queuedWheel=Math.Max(-960,Math.Min(960,queuedWheel+delta));
+            lastMotion=Win.UtcNow;
+            picker.Coasting(true);
+            if(!awaitingFrame||lines==null)Forward();
+            if(!ended&&timer.Interval!=MotionInterval)timer.Interval=MotionInterval;
+        }
+        void Forward(){
+            int delta=lines==null?queuedWheel:Math.Max(-120,Math.Min(120,queuedWheel));
+            if(delta==0)return;
+            if(!SameGeometry()||Win.Pid(target)!=pid||!Win.Scroll(target,wheelTarget,middle,delta)){
+                AbortLines("微信消息区已发生变化，已停止滚动。");return;
+            }
+            queuedWheel-=delta;awaitingFrame=lines!=null;
+            lastMotion=Win.UtcNow;
+        }
         void LineTick(){
             if(picker.Dragging)return;
             try{
-                if(Win.GetForegroundWindow()!=target||Win.Pid(target)!=pid){
-                    AbortLines("已离开原微信窗口，本次选择已取消。");return;
+                if(Win.GetForegroundWindow()!=target||Win.Pid(target)!=pid||!SameGeometry()){
+                    AbortLines("已离开原微信窗口或窗口已移动，本次选择已取消。");return;
                 }
-                if(pendingLine.HasValue&&(Win.UtcNow-lastMotion).TotalMilliseconds<115)return;
-                var frame=ReadPane();
-                if(pendingLine.HasValue){
-                    Advance(frame);
-                    if(CommitWhenStill())return;
-                    picker.PaintFrame(frame,lines,uncertain);
-                    RefreshStatus();return;
-                }
-                // Only wheel messages received by this small, temporary
-                // surface are relayed. Native scroll events may also reach
-                // WeChat directly, so use observed pixels for all offsets.
-                if(queuedWheel!=0){
-                    int delta=Math.Max(-120,Math.Min(120,queuedWheel));
-                    queuedWheel-=delta;
-                    if(!Win.Scroll(target,wheelTarget,middle,delta)){
-                        AbortLines("微信消息区已发生变化，已停止滚动。");return;
+                if(pendingLine.HasValue&&(Win.UtcNow-lastMotion).TotalMilliseconds<SettleMs)return;
+                // Before the first mark we have nothing to stitch. Native
+                // scrolling (including a touchpad) stays completely live.
+                if(lines!=null){
+                    if(!pendingLine.HasValue&&!awaitingFrame&&!uncertain&&timer.Interval==QuietInterval&&
+                       !picker.Changed(stack.Last)){
+                        RefreshStatus();return;
                     }
-                    lastMotion=Win.UtcNow;
+                    var frame=ReadPane();
+                    awaitingFrame=false;
+                    if(!pendingLine.HasValue)picker.Present(lines,uncertain);
+                    Advance(frame);
+                    if(pendingLine.HasValue){
+                        if(CommitWhenStill())return;
+                        picker.Present(lines,uncertain);
+                    }
+                    if(queuedWheel!=0)Forward();
+                    if(ended)return;
+                    picker.Guides(lines,uncertain);
                 }
-                // Restore the click target immediately after the screen read.
-                // Pixel alignment may take longer than the actual capture.
-                picker.PaintFrame(frame,lines,uncertain);
-                Advance(frame);
-                picker.Guides(lines,uncertain);
-                int interval=(Win.UtcNow-lastMotion).TotalMilliseconds<520?80:305;
+                bool moving=(Win.UtcNow-lastMotion).TotalMilliseconds<SettleMs;
+                picker.Coasting(moving&&!uncertain&&!pendingLine.HasValue);
+                int interval=moving&&(!uncertain||queuedWheel!=0)?MotionInterval:QuietInterval;
                 if(timer.Interval!=interval)timer.Interval=interval;
                 RefreshStatus();
             }catch(InvalidOperationException ex){AbortLines(ex.Message);}
@@ -208,8 +220,8 @@ namespace SuiFu {
         bool CommitWhenStill(){
             if(!pendingLine.HasValue)return false;
             if(uncertain){pendingLine=null;msgUntil=DateTime.MinValue;return false;}
-            if((Win.UtcNow-lastMotion).TotalMilliseconds<115){
-                timer.Interval=65;if(meter!=null)ShowHint("正在确认横线位置…");
+            if((Win.UtcNow-lastMotion).TotalMilliseconds<SettleMs){
+                timer.Interval=50;if(meter!=null)ShowHint("正在确认横线位置…");
                 return false;
             }
             int held=pendingLine.Value;pendingLine=null;
@@ -221,23 +233,22 @@ namespace SuiFu {
             if(ended||reading||lineCommitted||pendingLine.HasValue)return;
             timer.Stop();
             try{
-                // Pin the spot the user saw before sampling the live pane.
-                // Drop any unforwarded wheel events after a deliberate mark.
-                queuedWheel=0;
-                bool first=lines==null;
-                if(first){
-                    lines=new ChatLines(displayed,at);stack=lines.Pages;
+                // The live viewport, rather than a previous timer snapshot,
+                // defines what was under the line when the user clicked.
+                queuedWheel=0;awaitingFrame=false;
+                picker.Coasting(false);
+                var frame=ReadPane();
+                if(lines==null){
+                    lines=new ChatLines(frame,at);stack=lines.Pages;
                     msgUntil=DateTime.MinValue;
-                }else if(lines.Select(at,out range)){
-                    pendingLine=stack.Position+at;
-                }else if(lines.Connected)ShowHint("两条线太近，请选在另一条消息边缘。");
-                Advance(ReadPane());
-                if(first&&uncertain){
-                    lines=null;stack=null;alert=null;uncertain=false;
-                    ShowHint("画面已变化，请重新点选起点。");
+                    timer.Interval=MotionInterval;
+                }else{
+                    Advance(frame);
+                    if(lines.Select(at,out range))pendingLine=stack.Position+at;
+                    else if(lines.Connected)ShowHint("两条线太近，请选在另一条消息边缘。");
                 }
                 if(CommitWhenStill())return;
-                picker.PaintFrame(displayed,lines,uncertain);
+                picker.Present(lines,uncertain);
                 RefreshStatus();timer.Start();
             }catch(InvalidOperationException ex){AbortLines(ex.Message);}
             catch{AbortLines("横线定位失败，请重新选择。");}
@@ -321,11 +332,6 @@ namespace SuiFu {
                 if(selected!=null){
                     var reason=selected.Check(result,target,Win.Pid(target),Win.GetClipboardSequenceNumber(),WeChatMenu.IsWeChat(target));
                     if(reason.Length>0)reasons.Add(reason);
-                    if(export.ExplicitBatch!=null){
-                        if(Win.Pid(Win.GetClipboardOwner())!=pid||selected.Sequence!=clipboardBefore)
-                            reasons.Add("剪贴板来源已变化");
-                        export.ExpectedClipboard=selected.Sequence;
-                    }
                     export.CheckedAll=reasons.Count==0;
                 }else if(requested&&skipProvider&&ChatPane.LookupActive&&!uncertain&&WeChatMenu.IsWeChat(target)){
                     export.ExpectedClipboard=clipboardBefore;

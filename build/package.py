@@ -4,7 +4,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import os,shutil,hashlib
 os.chdir(P(__file__).resolve().parents[1])
 out=P(os.environ.get('OUTPUT_DIR','deliver'));out.mkdir(parents=True,exist_ok=True)
-prefix='SuiFu-0.7.1-'
+prefix='SuiFu-0.8-'
 def pack(name,files):
  path=out/(prefix+name)
  with ZipFile(path,'w') as z:
@@ -20,17 +20,18 @@ guide=P('使用说明.txt')
 assert guide.read_bytes()==('\ufeff'+P('build/guide.txt').read_text().replace('\n','\r\n')).encode()
 raw=exe.read_bytes()
 assert raw[:2]==b'MZ' and b'WebView2' not in raw and b'ShortcutPort' in raw and b'Microsoft.Web' not in raw
+assert P('shortcut/Island.xaml').read_bytes() in raw and b'NotifyIcon' in raw and b'BatchKey' not in raw
 pack('Windows-x64.zip',{'SuiFu.exe':exe,'使用说明.txt':guide})
 source={}
 for pattern in ['.gitignore','.gitattributes','README.md','使用说明.txt','build_sdk.py','docs/*.png','许可/*.txt',
-    'source/*.cs','source/app.manifest','shortcut/*.cs','shortcut/*.py','shortcut/*.ico','shortcut/*.bin','shortcut/*.svg','shortcut/app.manifest',
+    'source/*.cs','source/app.manifest','shortcut/*.cs','shortcut/*.xaml','shortcut/*.py','shortcut/*.ico','shortcut/*.bin','shortcut/*.svg','shortcut/app.manifest',
     'demo/*.py','demo/*.css','demo/*.js','demo/*.html','web/*.js','web/*.json','web/base.html','web/line-demo.html','web/build.py','web/media/*',
     'tests/*.py','tests/*.cs','tests/*.csproj','tests/订单记录.png','build/guide.txt','build/logo.ico','build/*.csproj',
     'build/icon.py','build/vectors.py','build/package.py','build/checkdrop.py']:
  for p in sorted(P('.').glob(pattern)):
   if p.is_file():source[p.as_posix()]=p
 pack('Source.zip',source)
-for origin,target in [('docs/preview.png','Preview.png'),('docs/icon.png','Icon.png'),('docs/selected.png','Selected.png'),
+for origin,target in [('docs/preview.png','Preview.png'),('docs/island.png','Island.png'),('docs/settings.png','Settings.png'),('docs/icon.png','Icon.png'),('docs/selected.png','Selected.png'),
                     ('build/gesture.html','Gesture.html'),('build/gesture.mp4','Motion.mp4')]:
  if P(origin).is_file():shutil.copyfile(origin,out/(prefix+target))
 example=P('build/quiet-example')

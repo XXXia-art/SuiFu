@@ -18,6 +18,28 @@ namespace SuiFu {
         internal static Condition MessageRows(){
             return new OrCondition(Rows.Select(c=>(Condition)new PropertyCondition(AutomationElement.ClassNameProperty,c)).ToArray());
         }
+        internal static bool KnownRow(string name){return Array.IndexOf(Rows,name)>=0;}
+        // Some providers expose standard ListItems instead of the mmui row
+        // classes. Bind them to a named message list in the same physical
+        // pane, never the contacts, search results or arbitrary named text.
+        internal static bool InMessageList(AutomationElement row,Rectangle pane,uint pid){
+            var node=row;
+            for(int level=0;level<5;level++){
+                node=TreeWalker.RawViewWalker.GetParent(node);
+                if(node==null)return false;
+                var info=node.Current;
+                if(info.ProcessId!=(int)pid||info.IsOffscreen||KnownRow(info.ClassName)||
+                   info.ControlType==ControlType.ListItem)return false;
+                if(info.ControlType!=ControlType.List&&info.AutomationId!=ChatId&&info.ClassName!=ChatClass)continue;
+                var name=(info.Name??"").Trim();
+                if(OtherLists.Contains(name,StringComparer.OrdinalIgnoreCase))return false;
+                if(info.AutomationId!=ChatId&&info.ClassName!=ChatClass&&!Names.Contains(name,StringComparer.OrdinalIgnoreCase))return false;
+                var r=info.BoundingRectangle;
+                return !r.IsEmpty&&Math.Abs(r.Left-pane.Left)<=18&&Math.Abs(r.Right-pane.Right)<=18&&
+                    Math.Abs(r.Top-pane.Top)<=12&&Math.Abs(r.Bottom-pane.Bottom)<=12;
+            }
+            return false;
+        }
         static bool Identified(AutomationElement list,uint pid){
             var c=list.Current;
             var name=(c.Name??"").Trim();

@@ -13,6 +13,12 @@ namespace SuiFu {
             Width = w; Height = h; Pixels = pixels;
             Columns = Math.Min(96, w / 2);
             Samples = new byte[Columns*h];
+            RefreshSamples();
+        }
+        // Only the capture surface owns reusable buffers. The buffer backing
+        // Stitch.Last is never changed while it is an alignment reference.
+        internal void RefreshSamples(){
+            int w=Width,h=Height;var pixels=Pixels;
             int edge = Math.Max(2, w/55);
             for (int y=0; y<h; y++) {
                 for (int j=0; j<Columns; j++) {
@@ -21,6 +27,28 @@ namespace SuiFu {
                     Samples[y*Columns+j]=(byte)((((a>>16)&255)+((b>>16)&255)+2*((a>>8)&255)+2*((b>>8)&255)+(a&255)+(b&255))>>3);
                 }
             }
+        }
+    }
+    // A cheap wake-up probe while no wheel input has been received. Never
+    // export the probe, which can include the two rules and the input shield.
+    internal static class MotionProbe {
+        public static bool Changed(Frame reference,int[] now,int cursor,int anchor,int pad){
+            if(now==null||now.Length!=reference.Pixels.Length)return true;
+            int w=reference.Width,h=reference.Height;
+            int step=Math.Max(2,w/146),rows=0;
+            for(int y=2;y<h-2;y+=3){
+                if(cursor>=0&&Math.Abs(y-cursor)<=pad||anchor>=0&&Math.Abs(y-anchor)<=pad)continue;
+                int samples=0;
+                for(int x=8;x<w-12;x+=step){
+                    int i=y*w+x,a=reference.Pixels[i],b=now[i];
+                    if(a==b)continue;
+                    if(Math.Abs((a&255)-(b&255))>5||Math.Abs(((a>>8)&255)-((b>>8)&255))>5||
+                       Math.Abs(((a>>16)&255)-((b>>16)&255))>5){
+                        if(++samples==2){if(++rows>=3)return true;break;}
+                    }
+                }
+            }
+            return false;
         }
     }
     public enum Quality { Same, Aligned, Uncertain, Limit }
@@ -50,6 +78,60 @@ namespace SuiFu {
             if (end>MaxHeight) throw new ArgumentException("选区过大");
             chunks.AddLast((int[])first.Pixels.Clone());
         }
+        // Most scrolls move a large number of *identical* textured rows.
+        // Vote with rows that occur at just one height in the old pane.
+        // Low texture, repeated bubbles, animation or a conflicting shift
+        // go through the exhaustive alignment below, never a guessed step.
+        static int Feature(byte[] a,int pos,int cols){
+            int signature=17,variation=0,last=a[pos];
+            for(int k=1;k<cols;k++){
+                int v=a[pos+k];
+                if(Math.Abs(v-last)>15)variation++;
+                last=v;
+                signature=unchecked(signature*31+v);
+            }
+            return variation>=3?signature:0;
+        }
+        static bool QuickShift(byte[] a,byte[] b,int w,int h,int bound,out int delta){
+            delta=0;
+            if(h<104||h>4096)return false;
+            var rows=new Dictionary<int,int>(h);
+            for(int y=1;y<h-1;y++){
+                int code=Feature(a,y*w,w);
+                if(code==0)continue;
+                int original;
+                rows[code]=rows.TryGetValue(code,out original)?-1:y;
+            }
+            if(rows.Count<14)return false;
+            int first=h,last=0,votes=0,clash=0;
+            for(int y=1;y<h-1;y++){
+                int code=Feature(b,y*w,w),old;
+                if(code==0||!rows.TryGetValue(code,out old)||old<0)continue;
+                int d=old-y;
+                if(d==0||Math.Abs(d)>bound)continue;
+                if(votes==0)delta=d;
+                if(delta!=d){if(++clash>1)return false;continue;}
+                first=Math.Min(first,y);last=y;votes++;
+            }
+            int n=h-Math.Abs(delta);
+            if(votes<14||last-first<Math.Max(36,n/6)||clash!=0)return false;
+            int u=Math.Max(0,delta)*w,v=Math.Max(0,-delta)*w;
+            // Check every sampled pixel in the overlap, not just the votes.
+            // Any changed strip falls back to the tolerant matcher.
+            int contrast=0,edges=0,informative=0;
+            for(int y=1;y<n;y++){
+                int i=u+y*w,j=v+y*w,row=0;
+                for(int x=0;x<w;x++){
+                    int z=a[i+x];
+                    if(z!=b[j+x])return false;
+                    int e=Math.Abs(z-a[i+x-w]);
+                    contrast+=Math.Min(e,60);
+                    if(e>19){edges++;row++;}
+                }
+                if(row>=2)informative++;
+            }
+            return informative>=6&&edges>=28&&contrast>=.22*(n-1)*w;
+        }
         public static Alignment Match(Frame prev, Frame next, int previous=0) {
             if(prev.Width!=next.Width || prev.Height!=next.Height) return new Alignment(Quality.Uncertain,0,100);
             int w=prev.Columns,h=prev.Height;
@@ -63,6 +145,8 @@ namespace SuiFu {
             if(changed*500L<=a.Length && sum<.18*a.Length) return new Alignment(Quality.Same,0,(double)sum/a.Length);
             int bound=h-Math.Max(55,h/5);
             if(bound<2)return new Alignment(Quality.Uncertain,0,100);
+            int exact;
+            if(QuickShift(a,b,w,h,bound,out exact))return new Alignment(Quality.Aligned,exact,0);
             int[] rank=new int[bound*2+1];
             double best=double.MaxValue,second=double.MaxValue;int winner=0; var choices=new List<Alignment>();
             // Coarse to fine. Sum of truncated absolute differences, with
@@ -87,6 +171,8 @@ namespace SuiFu {
                 int n=h-Math.Abs(d),u=Math.Max(0,d)*w,v=Math.Max(0,-d)*w;
                 long err=0,contrast=0;
                 int edges=0,bad=0,informative=0;
+                int pixels=(n-1)*w;
+                double stop=Math.Min(3.5,best*1.2+.08)*pixels;
                 for(int y=1;y<n;y++) {
                     int i=u+y*w,j=v+y*w;int row=0;
                     for(int x=0;x<w;x++){
@@ -97,9 +183,9 @@ namespace SuiFu {
                         if(edge>19){edges++;row++;}
                     }
                     if(row>=2)informative++;
+                    if(err>stop||bad>pixels*.045)break;
                 }
-                int pixels=(n-1)*w;
-                if(edges<28 || informative<6 || contrast<.22*pixels)continue;
+                if(err>stop||edges<28 || informative<6 || contrast<.22*pixels)continue;
                 double abs=(double)err/pixels,rel=(double)err/Math.Max(1000.0,contrast);
                 if(abs>3.5 || bad>pixels*.045 || rel>.72)continue;
                 double score=abs+.35*rel;

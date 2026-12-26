@@ -85,6 +85,50 @@ namespace SuiFu {
         static bool Compatible(Rule a,Rule b,int tolerance){
             return Math.Abs(a.Left-b.Left)<=tolerance&&Math.Abs(a.Right-b.Right)<=tolerance;
         }
+        // In a three-column window the bottom of the application toolbar
+        // *and* the bottom of the conversation title both span the chat.
+        // Match the intervening title band: content at each end, quiet middle.
+        // No OCR and no language, caption or absolute screen-coordinate tests.
+        static bool TitleBand(Frame frame,Rectangle outer,Rectangle inner){
+            int h=inner.Top-outer.Top,l=inner.Left,w=inner.Width;
+            if(h<26||h>210||Math.Abs(inner.Left-outer.Left)>9||Math.Abs(inner.Right-outer.Right)>9)return false;
+            int left=0,right=0,middle=0,rows=0;
+            var px=frame.Pixels;
+            for(int y=outer.Top+h/7;y<inner.Top-h/7;y+=2){
+                int i=frame.Width*y+l,c=px[i+w/2],a=0,b=0,m=0;
+                if(!Neutral(c))continue;
+                for(int x=6;x<w-6;x+=2){
+                    if(Gap(px[i+x],c)<18)continue;
+                    if(x*10<w*4)a++;
+                    else if(x*10>=w*6)b++;
+                    else m++;
+                }
+                rows++;
+                if(a>=2)left++;
+                if(b>=2)right++;
+                if(m>=3)middle++;
+            }
+            return rows>=7&&left>=2&&right>=1&&middle*3<=rows;
+        }
+        // A rounded editor starts with a horizontal rule and two long
+        // downward strokes. Ignore unrelated hairlines in a message or toolbar.
+        static bool Rim(Frame frame,Rule r,bool right){
+            int x0=right?r.Right:r.Left,w=frame.Width;
+            int from=Math.Max(4,x0+(right?-5:-38)),to=Math.Min(w-5,x0+(right?38:5));
+            int y0=r.Top+Math.Min(30,(frame.Height-r.Top)/4);
+            int y1=Math.Min(frame.Height-14,r.Top+Math.Min(150,(frame.Height-r.Top)*4/5));
+            if(y1-y0<14)return false;
+            int color=frame.Pixels[r.Top*w+(r.Left+r.Right)/2];
+            for(int x=from;x<=to;x++){
+                int n=0,narrow=0;
+                for(int y=y0;y<y1;y+=3){
+                    int j=w*y+x,c=frame.Pixels[j];n++;
+                    if(Gap(color,c)<=10&&Gap(c,frame.Pixels[j-4])>=3&&Gap(c,frame.Pixels[j+4])>=3)narrow++;
+                }
+                if(narrow*5>=4*n)return true;
+            }
+            return false;
+        }
         public static Rectangle Find(Frame f,Point pointer){
             string why;return Find(f,pointer,out why);
         }
@@ -103,12 +147,13 @@ namespace SuiFu {
             if(footers.Count==0){why="找不到输入框上沿，请退出多选再试";return Rectangle.Empty;}
             bool between=false,inside=false;
             var results=new List<Rectangle>();
+            var editors=new HashSet<int>(footers.Where(b=>b.Thin&&Rim(f,b,false)&&Rim(f,b,true)).Select(b=>b.Top));
             foreach(var a in headers){
                 // The input border can be rounded and inset on both sides.
                 // Never extrapolate the left edge from a guessed sidebar width.
                 if(a.Right<w-Math.Max(26,w/60))continue;
                 foreach(var b in footers){
-                    if(!a.Thin&&!b.Thin||b.Top-a.Bottom<150||b.Top<=pointer.Y||a.Bottom>pointer.Y)continue;
+                    if(!a.Thin&&!b.Thin||b.Top-a.Bottom<150)continue;
                     if(h-b.Top<Math.Max(40,Math.Min(82,a.Top*2/3)))continue;
                     between=true;
                     if(pointer.X>=b.Left-25&&pointer.X<b.Right+25)inside=true;
@@ -132,12 +177,23 @@ namespace SuiFu {
                     // Leave the vertical separator and scrollbar out. Both
                     // horizontal coordinates are in physical client pixels.
                     var pane=Rectangle.FromLTRB(left+3,a.Bottom,a.Right-4,b.Top);
-                    if(pane.Width<180||pane.Height<150||!pane.Contains(pointer))continue;
+                    if(pane.Width<180||pane.Height<150||pointer.X<pane.Left||pointer.X>=pane.Right)continue;
                     if(!results.Any(t=>Math.Abs(t.Left-pane.Left)<=5&&Math.Abs(t.Top-pane.Top)<=5&&
                         Math.Abs(t.Right-pane.Right)<=5&&Math.Abs(t.Bottom-pane.Bottom)<=5))results.Add(pane);
                 }
             }
-            if(results.Count==1){why=null;return results[0];}
+            // Resolve structural ambiguity before asking where the pointer is.
+            // A pointer in the title must never make a taller, wrong pane win.
+            if(results.Count>1&&results.Any(r=>editors.Contains(r.Bottom)))
+                results=results.Where(r=>editors.Contains(r.Bottom)).ToList();
+            if(results.Count>1){
+                results=results.Where(r=>!results.Any(inner=>inner.Bottom==r.Bottom&&
+                    inner.Top>r.Top&&TitleBand(f,r,inner))).ToList();
+            }
+            if(results.Count==1){
+                if(!results[0].Contains(pointer))return Rectangle.Empty;
+                why=null;return results[0];
+            }
             if(results.Count>1)why="检测到多处分隔线，请收起附加面板再试";
             else if(between&&inside)why="消息边界不完整，请最大化微信再试";
             return Rectangle.Empty;

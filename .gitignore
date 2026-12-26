@@ -41,3 +41,4 @@ obj/
 !/build/package.py
 !/build/vectors.py
 !/build/Shortcut.csproj
+!/build/CheckIsland.csproj

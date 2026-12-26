@@ -48,11 +48,6 @@ namespace SuiFu {
             }
             return new SelectionBatch(items,seq,pid,window);
         }
-        public bool Matches(Outcome result){
-            return result.ExplicitBatch==this&&result.SelectionCount==Count&&Count>0&&
-                result.ClipboardEnd==sequence&&sequence!=0&&result.Files.Count==Count+1&&
-                picked.SequenceEqual(result.Files.Skip(1));
-        }
         public void Bind(Outcome result){
             if(result.Files.Count!=0||result.SelectionCount!=0)throw new InvalidOperationException("本轮已有其他材料，请重新框选。");
             result.Files.AddRange(picked);

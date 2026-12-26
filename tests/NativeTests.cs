@@ -116,6 +116,18 @@ static class NativeTests {
         for(int i=0;i<3;i++)Must(up.Files[i].Bytes.SequenceEqual(job.Files[i].Bytes),"moved pixels or order on reverse");
         Bytes(up,names);CopyOnce(up);
         Console.WriteLine("PASS no toolbar, only Esc, native file list once, zero extra files, forward and reverse byte identity.");
+        foreach(string provider in new[]{"generic","mixed"}){
+            var alternative=Delivery.Prepare(Choose(482,1176,provider));
+            Must(alternative.Complete&&alternative.Pins.Count==2,"missing alternative rows "+provider+" "+alternative.Reason);
+            Bytes(alternative,names);
+        }
+        foreach(string provider in new[]{"contacts","displaced"}){
+            var ignored=Delivery.Prepare(Choose(482,1176,provider));
+            Must(!ignored.Complete&&ignored.ScreenshotOnly&&Win.saved.Count+Win.copied.Count==0,"unverified list "+provider);
+        }
+        var prose=Delivery.Prepare(Choose(20,247,"generic"));
+        Must(prose.Complete&&prose.Files.Count==1&&Win.saved.Count+Win.copied.Count==0,"used a filename mentioned in text");
+        Console.WriteLine("PASS standard ListItem and mixed UIA, exact photo + PDF, filename in prose ignored, contacts and displaced lists refused.");
         var text=Delivery.Prepare(Choose(20,247));
         Must(text.Complete&&text.Pins.Count==0&&text.Files.Count==1,"text only");CopyOnce(text);
         var every=Delivery.Prepare(Choose(0,Win.h));CopyOnce(every);

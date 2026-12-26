@@ -38,7 +38,7 @@ namespace SuiFu {
             Written=px;return NativeTests.Encode(width,height,px);
         }
         public static bool Scroll(IntPtr target,IntPtr child,Point p,int delta){
-            if(LineOverlay.Visible||target!=child)throw new Exception("invalid relay");
+            if(!LineOverlay.Visible||target!=child)throw new Exception("invalid relay");
             return Message(child,0x20a,new IntPtr(delta<<16),IntPtr.Zero);
         }
     }
@@ -63,8 +63,13 @@ namespace SuiFu {
         public void Pick(int at)=>Confirm(at);
         public void Wheel(int delta)=>ScrollChat(delta);
         public void RightClick()=>Cancel();
-        public LineOverlay(Rectangle a){Current=this;Visible=false;}
-        public void PaintFrame(Frame frame,ChatLines lines,bool bad){Visible=true;}
+        readonly Rectangle box;
+        public LineOverlay(Rectangle a){box=a;Current=this;Visible=false;}
+        public int Reads;
+        public bool Changed(Frame keep)=>!keep.Pixels.AsSpan().SequenceEqual(Win.px.AsSpan(Win.at*Win.w,Win.w*Win.view));
+        public Frame ReadClean(Frame keep){Reads++;return Win.Capture(box);}
+        public void Present(ChatLines lines,bool bad){Visible=true;}
+        public void Coasting(bool state){}
         public void Guides(ChatLines lines,bool bad){}
         public void Hint(string text){}
         public void Hide(){Visible=false;}
@@ -85,6 +90,29 @@ static class LineSessionTests {
     }
     static Outcome GetResult(Task<Outcome> t)=>t.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
     public static void Run(){
+        var frozen=Win.Slice(0);
+        var probe=(int[])frozen.Pixels.Clone();
+        for(int y=0;y<Win.view;y++)for(int x=0;x<Win.w;x++)
+            if(Math.Abs(y-70)<7||Math.Abs(y-190)<6)probe[y*Win.w+x]=0xff88bf;
+        Must(!MotionProbe.Changed(frozen,probe,70,190,8),"rules triggered idle work");
+        Must(MotionProbe.Changed(frozen,Win.Slice(74).Pixels,70,190,8),"missed native scroll");
+        var reference=Win.Slice(0);
+        Array.Copy(Win.Slice(74).Pixels,reference.Pixels,reference.Pixels.Length);reference.RefreshSamples();
+        Must(Stitch.Match(frozen,reference).Delta==74,"stale reused buffer");
+        using(var session=Begin(0,false)){
+            var capture=session.Run();var picker=LineOverlay.Current;
+            for(int i=0;i<20;i++)System.Windows.Forms.Timer.Pulse();
+            Must(picker.Reads==0,"premature screenshot");
+            picker.Pick(25);
+            for(int i=0;i<40;i++)System.Windows.Forms.Timer.Pulse();
+            Must(picker.Reads<=2,"idle flash");
+            Win.at=177;Win.Refresh();System.Windows.Forms.Timer.Pulse();
+            Must(picker.Reads==3,"unrouted scroll ignored");
+            picker.Pick(235);
+            for(int i=0;i<4;i++)System.Windows.Forms.Timer.Pulse();
+            GetResult(capture);CheckRange(25,412);
+        }
+        Console.WriteLine("PASS no pre-mark capture, no idle guide flicker in 40 ticks, native scroll wakeup and refreshed reusable buffers.");
         using(var session=Begin(0)){
             var capture=session.Run();var picker=LineOverlay.Current;
             Must(Win.KeysHeld.SetEquals(new[]{411}),"F8 or F6 was captured in line mode");
@@ -115,22 +143,22 @@ static class LineSessionTests {
             picker.Pick(28);Win.at=918;Win.Refresh();System.Windows.Forms.Timer.Pulse();
             picker.Pick(230);Must(!capture.IsCompleted,"missing section not blocked");
             Win.at=0;Win.Refresh();
-            for(int i=0;i<3;i++)System.Windows.Forms.Timer.Pulse();
+            for(int i=0;i<7;i++)System.Windows.Forms.Timer.Pulse();
             Win.seq++;
             picker.Pick(241);
             var result=GetResult(capture);
             CheckRange(28,241);
             Must(result.Warning&&result.Notice.Contains("剪贴板"),"overwrote changed clipboard");
         }
-        // WeChat moves after a wheel event, but the pointer is still over
-        // the last displayed bitmap. Test both directions and an endpoint
+        // Use the actual visible content at each click even when the
+        // viewport moved since the previous sample. Test both directions and an endpoint
         // that slides completely out of view during the last scroll.
         using(var session=Begin(918)){
             var capture=session.Run();var picker=LineOverlay.Current;
-            Win.at=807;Win.Refresh();picker.Pick(1176-918);
+            Win.at=807;Win.Refresh();picker.Pick(1176-807);
             Win.at=630;Win.Refresh();System.Windows.Forms.Timer.Pulse();
             Win.at=453;Win.Refresh();System.Windows.Forms.Timer.Pulse();
-            Win.at=360;Win.Refresh();picker.Pick(482-453);
+            Win.at=360;Win.Refresh();picker.Pick(482-360);
             Must(!capture.IsCompleted,"committed during inertia");
             Win.at=300;Win.Refresh();
             for(int i=0;i<6;i++)System.Windows.Forms.Timer.Pulse();
@@ -140,20 +168,20 @@ static class LineSessionTests {
         }
         using(var session=Begin(0,false)){
             var capture=session.Run();var picker=LineOverlay.Current;
-            picker.Pick(35);picker.Wheel(-120);System.Windows.Forms.Timer.Pulse();
+            picker.Pick(35);picker.Wheel(-120);Must(Win.at==177,"wheel delayed until timer");System.Windows.Forms.Timer.Pulse();
             Must(Win.at==177,"frame not advanced while input was pending");
             picker.Pick(125);
             Win.at=242;Win.Refresh();
             for(int i=0;i<6;i++)System.Windows.Forms.Timer.Pulse();
-            var result=GetResult(capture);CheckRange(35,125);
+            var result=GetResult(capture);CheckRange(35,177+125);
             Must(result.Files.Count==1,"unexpected after off-screen endpoint");
         }
         using(var session=Begin(0,false)){
             var capture=session.Run();var picker=LineOverlay.Current;
             picker.Pick(60);picker.Wheel(-240);picker.Pick(226);
             for(int i=0;i<4;i++)System.Windows.Forms.Timer.Pulse();
-            var result=GetResult(capture);CheckRange(60,226);
-            Must(Win.at==0,"forwarded outdated wheel movements");
+            var result=GetResult(capture);CheckRange(60,177+226);
+            Must(Win.at==177,"forwarded outdated wheel movements");
         }
         using(var session=Begin(0,false)){
             var capture=session.Run();var picker=LineOverlay.Current;
@@ -168,6 +196,17 @@ static class LineSessionTests {
             var result=GetResult(capture);
             Must(result.Files.Count==1&&result.Warning&&!result.CheckedAll&&Win.copied.Count==0,"ignored disabled option");
             CheckRange(240,435);
+        }
+        using(var session=Begin(0,false)){
+            var task=session.Run();var picker=LineOverlay.Current;
+            picker.Wheel(-120);Must(Win.at==177,"wheel before first mark lagged");
+            for(int i=0;i<6;i++)System.Windows.Forms.Timer.Pulse();
+            picker.Pick(63);picker.Wheel(-120);picker.Wheel(-120);picker.Wheel(-120);
+            Must(Win.at==354,"unobserved jump");
+            for(int i=0;i<10;i++)System.Windows.Forms.Timer.Pulse();
+            Must(Win.at==708,"lost a wheel burst");
+            picker.Pick(266);
+            GetResult(task);CheckRange(240,974);
         }
         foreach(var how in new[]{"esc","right","button","switch","expiry"}){
             using var session=Begin(0);

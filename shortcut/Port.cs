@@ -7,26 +7,50 @@ namespace SuiFu {
     // The message-only HWND is also the required owner for OpenClipboard.
     // It has no desktop surface and is never shown or activated.
     sealed class ShortcutPort:Control {
-        const int Key=414,BatchKey=415,Escape=411;
-        bool running,registered,batchRegistered,esc,quitting;
+        const int MainId=414,SpareId=416,Escape=411;
+        int keyId=MainId;
+        IIsland island;
+        public bool Active {get{return registered;}}
+        public Chord Binding{get;private set;}
+        bool running,registered,esc,quitting;
         volatile bool cancelled;
         CaptureSession current;
         Feedback cue;
+        string receipt;
+        bool caution;
         readonly string home;
         public ShortcutPort(string localHome){home=localHome;}
         protected override CreateParams CreateParams {
             get{var p=base.CreateParams;p.Parent=new IntPtr(-3);p.Style=0;p.ExStyle=0;return p;}
         }
-        public void Enable(){
-            registered=Win.RegisterHotKey(Handle,Key,0x4003,(uint)Keys.L);
-            if(!registered){RegistrationError();return;}
-            batchRegistered=Win.RegisterHotKey(Handle,BatchKey,0x4003,(uint)Keys.B);
-            if(!batchRegistered)ShowResult("备用键 Ctrl + Alt + B 已被占用，L 仍可用",true);
+        public void Enable(IIsland controls=null){
+            island=controls;
+            var state=Preferences.Read(home);
+            Binding=state.Binding;
+            registered=state.Enabled&&Win.RegisterHotKey(Handle,keyId,0x4000|Binding.Mods,Binding.Key);
+            string warning=state.Enabled&&!registered?"快捷键已被占用，请换一组":null;
+            if(island!=null){island.Sync(warning);island.Reveal();}
+            else if(warning!=null)ShowResult(warning,true);
         }
-        async void RegistrationError(){
-            ShowResult("Ctrl + Alt + L 已被占用，请先退出旧版随附",true);
-            await Task.Delay(3900);
-            if(!quitting)Shutdown();
+        public void Reveal(){if(!quitting&&!running)island?.Reveal();}
+        public bool Change(bool enabled,Chord next){
+            if(running||quitting)return false;
+            if(!next.Valid){island?.Sync("请按两枚修饰键加字母、数字或 F 键");return false;}
+            if(enabled==registered&&next.Equals(Binding)){island?.Sync(null);return true;}
+            // Reserve the new combination before releasing the working one.
+            // A conflict or an unavailable settings file leaves it untouched.
+            int candidate=keyId==MainId?SpareId:MainId;
+            if(enabled&&!Win.RegisterHotKey(Handle,candidate,0x4000|next.Mods,next.Key)){
+                island?.Sync("快捷键已被占用，请换一组");return false;
+            }
+            if(!new Preferences(enabled,next).Save(home)){
+                if(enabled)Win.UnregisterHotKey(Handle,candidate);
+                island?.Sync("设置未保存，请检查本地目录权限");return false;
+            }
+            if(registered)Win.UnregisterHotKey(Handle,keyId);
+            if(enabled)keyId=candidate;
+            Binding=next;registered=enabled;
+            island?.Sync(null);return true;
         }
         void ClearCue(){
             if(cue!=null&&!cue.IsDisposed)cue.Dispose();
@@ -34,14 +58,17 @@ namespace SuiFu {
         }
         void ShowResult(string text,bool warning){
             ClearCue();
-            if(!quitting)cue=new Feedback(Rectangle.Empty,Cursor.Position,text,warning,false,warning?5300:1370);
+            if(quitting)return;
+            if(running&&island!=null){receipt=text;caution=warning;}
+            else cue=new Feedback(Rectangle.Empty,Cursor.Position,text,warning,false,warning?5300:1370);
         }
         protected override void WndProc(ref Message m){
             if(m.Msg==0x312){
                 int id=m.WParam.ToInt32();
-                if((id==Key||id==BatchKey&&batchRegistered)&&registered&&!quitting){
+                if(id==keyId&&registered&&!quitting){
                     if(running)Cancel();
-                    else BeginInvoke((Action)(()=>SelectChat(id==BatchKey)));
+                    else if(island!=null&&island.Recording)island.Sync(null);
+                    else BeginInvoke((Action)SelectChat);
                 }else if(id==Escape&&running)Cancel();
                 return;
             }
@@ -59,8 +86,7 @@ namespace SuiFu {
         public void Shutdown(){
             if(quitting)return;
             quitting=true;
-            if(registered){Win.UnregisterHotKey(Handle,Key);registered=false;}
-            if(batchRegistered){Win.UnregisterHotKey(Handle,BatchKey);batchRegistered=false;}
+            if(registered){Win.UnregisterHotKey(Handle,keyId);registered=false;}
             Cancel();
             if(!running)Application.ExitThread();
         }
@@ -78,29 +104,19 @@ namespace SuiFu {
             if(reason.Contains("重复"))return "无法确认拼接，未整批复制";
             return "附件未取全，未整批复制";
         }
-        async void SelectChat(bool batch){
+        async void SelectChat(){
             if(quitting||running||!registered)return;
-            running=true;cancelled=false;
+            running=true;cancelled=false;receipt=null;caution=false;
             try{
                 ClearCue();ListenEscape(true);
+                island?.SetCapturing(true);
                 var hwnd=Win.GetForegroundWindow();
-                if(!WeChatMenu.IsWeChat(hwnd))throw new InvalidOperationException("请在微信聊天里按 Ctrl + Alt + "+(batch?"B":"L"));
+                if(!WeChatMenu.IsWeChat(hwnd))throw new InvalidOperationException("请在微信聊天里按 "+Binding);
+                try{Win.DwmFlush();}catch{}
                 var seq=Win.GetClipboardSequenceNumber();
                 var rect=BoundsFor(hwnd);
                 var point=Cursor.Position;
                 var screen=(rect.Contains(point)?Screen.FromPoint(point):Screen.FromHandle(hwnd)).Bounds;
-                SelectionBatch selected=null;
-                if(batch){
-                    // Never pull a batch implicitly on Ctrl+Alt+L. Verify
-                    // the clipboard owner before touching any file paths.
-                    if(seq==0||Win.Pid(Win.GetClipboardOwner())!=Win.Pid(hwnd))
-                        throw new InvalidOperationException("请先在当前微信中多选附件并复制");
-                    selected=await Task.Run(()=>FilesIn.Selected(hwnd));
-                    if(cancelled)return;
-                    if(selected.Sequence!=seq||seq!=Win.GetClipboardSequenceNumber()||
-                        Win.Pid(Win.GetClipboardOwner())!=Win.Pid(hwnd))
-                        throw new InvalidOperationException("剪贴板已更新，请重新多选复制");
-                }
                 var located=await ChatPane.Resolve(hwnd,rect,screen,point,()=>cancelled);
                 var pane=located.Area;
                 if(cancelled)return;
@@ -108,7 +124,7 @@ namespace SuiFu {
                 try{Win.DwmFlush();}catch{}
                 Outcome result;
                 ListenEscape(false);
-                using(var shot=new CaptureSession(this,pane,!batch,selected,hwnd,null,seq,located.TimedOut)){
+                using(var shot=new CaptureSession(this,pane,true,null,hwnd,null,seq,located.TimedOut)){
                     current=shot;
                     shot.Collecting+=()=>{
                         ClearCue();
@@ -127,16 +143,15 @@ namespace SuiFu {
                     ShowResult(ShortReason(job.Reason)+" · 已暂存",true);
                     return;
                 }
-                if((batch||job.ScreenshotOnly)&&(Win.GetForegroundWindow()!=hwnd||rect!=BoundsFor(hwnd)||
-                    !WeChatMenu.IsWeChat(hwnd)||batch&&Win.Pid(Win.GetClipboardOwner())!=Win.Pid(hwnd))){
+                if(Win.GetForegroundWindow()!=hwnd||rect!=BoundsFor(hwnd)||!WeChatMenu.IsWeChat(hwnd)){
                     ShowResult("窗口或剪贴板已变 · 未复制",true);return;
                 }
                 if(!job.CopyVerified(paths,Win.GetClipboardSequenceNumber,(files,expected)=>FileClipboard.Publish(Handle,files,expected))){
                     ShowResult("剪贴板正忙或已更新 · 材料已暂存",true);return;
                 }
                 if(job.ScreenshotOnly){
-                    ShowResult(batchRegistered?"仅复制长图 · 带附件请多选复制后按 Ctrl + Alt + B":"仅复制长图 · 微信未提供附件控件",true);
-                }else ShowResult(job.Files.Count==1?"仅长图":"长图  +  "+(job.Files.Count-1)+(batch?" 份已选附件":" 份附件"),false);
+                    ShowResult("仅复制长图 · 微信未提供可核对的附件信息",true);
+                }else ShowResult(job.Files.Count==1?"已复制长图":"已复制长图和 "+(job.Files.Count-1)+" 份附件",false);
             }catch(InvalidOperationException ex){
                 if(!cancelled)ShowResult(ex.Message.Length>60?"无法定位消息区，请回到微信重试":ex.Message,true);
             }catch(Exception){
@@ -144,15 +159,15 @@ namespace SuiFu {
             }finally{
                 running=false;current=null;
                 ListenEscape(false);
-                if(cancelled)ClearCue();
+                if(cancelled||quitting)ClearCue();
+                if(!quitting)island?.SetCapturing(false,cancelled?null:receipt,caution);
                 if(quitting)Application.ExitThread();
             }
         }
         protected override void Dispose(bool disposing){
             if(disposing){
-                if(registered)Win.UnregisterHotKey(Handle,Key);
-                if(batchRegistered)Win.UnregisterHotKey(Handle,BatchKey);
-                ListenEscape(false);ClearCue();
+                if(registered)Win.UnregisterHotKey(Handle,keyId);
+                ListenEscape(false);ClearCue();island?.Dispose();island=null;
             }
             base.Dispose(disposing);
         }

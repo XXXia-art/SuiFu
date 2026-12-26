@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../shortcut/Delivery.cs"/>
     <Compile Include="../shortcut/Port.cs"/>
+    <Compile Include="../shortcut/Preferences.cs"/>
     <Compile Include="../shortcut/FolioMargin.cs"/>
     <EmbeddedResource Include="../shortcut/numerals.bin" LogicalName="Numerals"/>
     <Compile Include="../source/Stitch.cs"/>

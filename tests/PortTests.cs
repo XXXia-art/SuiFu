@@ -75,6 +75,62 @@ static class PortTests {
             }
         }
     }
+    sealed class Surface:IIsland{
+        public bool Recording{get;set;}
+        public bool Visible,Disposed;
+        public string Warning;
+        public void Reveal()=>Visible=true;
+        public void Sync(string warning){Recording=false;Warning=warning;}
+        public int Receipts;
+        public void SetCapturing(bool active,string message=null,bool warn=false){
+            Visible=!active;
+            if(active)Feedback.Current?.Dispose();
+            if(!active&&message!=null){
+                Receipts++;
+                new Feedback(Rectangle.Empty,Cursor.Position,message,warn,false,0);
+            }
+        }
+        public void Dispose(){Disposed=true;Visible=false;}
+    }
+    static void Bindings(string home){
+        var ui=new Surface();
+        var next=new Chord(6,0x51);
+        Must(next.Valid&&next.ToString()=="Ctrl + Shift + Q"&&Chord.Default.ToString()=="Ctrl + Alt + L","binding labels");
+        Must(!new Chord(2,0x43).Valid&&!new Chord(8,0x4c).Valid&&!new Chord(3,0x1b).Valid,"reserved shortcut accepted");
+        using(var first=new ShortcutPort(home)){
+            first.Enable(ui);
+            Must(first.Active&&ui.Visible&&Win.KeysHeld.SetEquals(new[]{414}),"default binding");
+            Win.KeysHeld.Add(416);
+            Must(!first.Change(true,next)&&first.Binding.Equals(Chord.Default)&&ui.Warning.Contains("占用")&&!Directory.Exists(home),"lost key on conflict");
+            Win.KeysHeld.Remove(416);
+            Must(first.Change(true,next)&&Win.KeysHeld.SetEquals(new[]{416}),"hot swap");
+            ui.Recording=true;first.Press(416);Must(!ui.Recording&&ui.Warning==null,"triggered on recording same combination");
+            Must(first.Change(false,next)&&!first.Active&&Win.KeysHeld.Count==0,"pause");
+            first.Press(416);
+        }
+        Must(ui.Disposed,"tray leaked on exit");
+        using(var again=new ShortcutPort(home)){
+            again.Enable(new Surface());
+            Must(!again.Active&&again.Binding.Equals(next)&&Win.KeysHeld.Count==0,"lost state at restart");
+            Must(again.Change(true,Chord.Default)&&Win.KeysHeld.SetEquals(new[]{416}),"reset default");
+        }
+        Win.KeysHeld.Add(414);
+        using(var conflict=new ShortcutPort(home)){
+            conflict.Enable(ui=new Surface());
+            Must(!conflict.Active&&ui.Visible&&ui.Warning!=null,"launch conflict hides controls");
+            Must(conflict.Change(true,next)&&conflict.Active,"conflict recovery");
+        }
+        Win.KeysHeld.Remove(414);
+        File.WriteAllText(Path.Combine(home,"settings.ini"),"1,8,00");
+        Must(Preferences.Read(home).Binding.Equals(Chord.Default),"invalid preference");
+        var blocked=Path.Combine(home,"file");File.WriteAllText(blocked,"");
+        using(var port=new ShortcutPort(blocked)){
+            port.Enable();
+            Must(!port.Change(true,next)&&port.Binding.Equals(Chord.Default)&&Win.KeysHeld.SetEquals(new[]{414}),"settings failure lost old key");
+        }
+        Must(Win.KeysHeld.Count==0,"key leaked");
+        Console.WriteLine("PASS one shortcut, change, atomic conflict rollback, pause, restart, startup conflict, restore, malformed and unwritable settings.");
+    }
     public static void Run(){
         On=true;
         var before=SynchronizationContext.Current;
@@ -82,33 +138,35 @@ static class PortTests {
         SynchronizationContext.SetSynchronizationContext(loop);
         try{
             string home=Path.Combine("build","test-port",Guid.NewGuid().ToString("N"));
+            Bindings(home+"-bindings");
             using var port=new ShortcutPort(home);
+            var ui=new Surface();
             Meter.Current=null;LineOverlay.Current=null;Win.front=1;Win.at=535;Win.scenario="ok";
             Win.saved.Clear();Win.copied.Clear();
-            port.Enable();
-            Must(port.ParentOfHandle==(IntPtr)(-3)&&Win.KeysHeld.SetEquals(new[]{414,415}),"visible or extra key on startup");
+            port.Enable(ui);
+            Must(port.ParentOfHandle==(IntPtr)(-3)&&Win.KeysHeld.SetEquals(new[]{414}),"visible or extra key on startup");
             Must(Meter.Current==null&&Feedback.Total==0&&LineOverlay.Current==null&&!Directory.Exists(home),"idle work");
             void Begin(int pos){
                 Win.at=pos;Win.Refresh();
                 Win.Chat.Add(new AutomationElement{ControlType=ControlType.List,Name="消息",BoundingRectangle=new Rectangle(0,0,Win.w,Win.view)});
                 port.Press(414);
                 loop.Until(()=>LineOverlay.Visible);
-                Must(Feedback.Current==null&&Meter.Current==null&&Win.KeysHeld.SetEquals(new[]{414,415,411}),"modal UI while marking");
+                Must(!ui.Visible&&Feedback.Current==null&&Meter.Current==null&&Win.KeysHeld.SetEquals(new[]{414,411}),"modal UI while marking");
             }
             void WaitForReceipt(){
                 loop.Until(()=>Feedback.Current!=null&&!Feedback.Current.Busy);
-                Must(!LineOverlay.Visible&&Win.KeysHeld.SetEquals(new[]{414,415}),"global Esc left registered");
+                Must(ui.Visible&&!LineOverlay.Visible&&Win.KeysHeld.SetEquals(new[]{414}),"global Esc left registered");
             }
             Begin(535);LineOverlay.Current.Pick(40);port.Press(411);
-            loop.Until(()=>!LineOverlay.Visible&&Win.KeysHeld.Count==2);
+            loop.Until(()=>!LineOverlay.Visible&&Win.KeysHeld.Count==1);
             Must(!Directory.Exists(home)&&FileClipboard.Copies.Count==0,"published on cancel");
             Begin(535);LineOverlay.Current.Pick(50);LineOverlay.Current.Pick(505);
             WaitForReceipt();
-            Must(!Feedback.Current.Alert&&Feedback.Current.Text.Contains("2 份附件"),"missing verified receipt "+Feedback.Current.Text);
+            Must(ui.Receipts==1&&!Feedback.Current.Alert&&Feedback.Current.Text.Contains("2 份附件"),"missing verified receipt "+Feedback.Current.Text);
             Must(FileClipboard.Copies.Count==1&&FileClipboard.Copies[0].Select(Path.GetFileName).SequenceEqual(new[]{
                 "01_聊天记录.png","02_导轨座-B.png","03_验收要求.pdf"}),"wrong published set");
             Begin(0);LineOverlay.Current.Pick(20);LineOverlay.Current.Pick(247);WaitForReceipt();
-            Must(Feedback.Current.Text.Contains("仅长图")&&FileClipboard.Copies.Count==2&&FileClipboard.Copies[1].Length==1,"old files leaked");
+            Must(Feedback.Current.Text.Contains("已复制长图")&&FileClipboard.Copies.Count==2&&FileClipboard.Copies[1].Length==1,"old files leaked");
             Begin(0);LineOverlay.Current.Pick(20);LineOverlay.Current.Pick(304);WaitForReceipt();
             Must(Feedback.Current.Alert&&FileClipboard.Copies.Count==2&&Directory.Exists(Path.Combine(home,"Review")),"partial set published");
             Begin(0);LineOverlay.Current.Pick(20);Win.seq++;LineOverlay.Current.Pick(247);WaitForReceipt();
@@ -117,7 +175,7 @@ static class PortTests {
             Must(Feedback.Current.Alert&&FileClipboard.Copies.Count==2,"accepted a different app");Win.front=1;
             Must(FilesIn.ExplicitReads==0,"clipboard pre-read by normal mode");
             // The simulated screenshot is the only source of layout here.
-            // The message provider is deliberately empty for both modes.
+            // No other shortcut may consume a previous clipboard batch.
             LayoutTests.Client=new Rectangle(0,0,300+Win.w+7,Win.view+185);
             LayoutTests.Image=LayoutTests.Make(LayoutTests.Client.Width,LayoutTests.Client.Height,
                 300,61,62+Win.view,18,1,true);
@@ -139,34 +197,19 @@ static class PortTests {
             EmptyTree(414,true);
             Must(Feedback.Current.Alert&&Feedback.Current.Text.Contains("剪贴板")&&FileClipboard.Copies.Count==3,
                  "fallback overwrote intervening copy");
-            Win.scenario="owner";port.Press(415);WaitForReceipt();
-            Must(Feedback.Current.Alert&&FilesIn.ExplicitReads==0,"accepted files from another process");
-            Win.scenario="empty";port.Press(415);WaitForReceipt();
-            Must(Feedback.Current.Alert&&FilesIn.ExplicitReads==1&&FileClipboard.Copies.Count==3,"empty batch");
-            Win.scenario="ok";
-            EmptyTree(415,true);
-            Must(Feedback.Current.Alert&&FileClipboard.Copies.Count==3,"changed selection published");
-            EmptyTree(415);
-            var set=FileClipboard.Copies.Last();
-            Must(!Feedback.Current.Alert&&Feedback.Current.Text.Contains("2 份已选附件")&&FileClipboard.Copies.Count==4,
-                 "couldn't copy selected batch: "+Feedback.Current.Text);
-            Must(set.Select(Path.GetFileName).SequenceEqual(new[]{"01_聊天记录.png","02_验收要求.pdf","03_导轨座-B.png"}),
-                 "explicit order changed");
-            Must(File.ReadAllBytes(set[0]).SequenceEqual(File.ReadAllBytes(screenshot[0])),"batch changed screenshot");
-            foreach(var path in set.Skip(1))
-                Must(File.ReadAllBytes(path).SequenceEqual(File.ReadAllBytes("web/media/"+Path.GetFileName(path)[3..])),
-                     "original file changed");
+            port.Press(415);
+            Must(!LineOverlay.Visible&&FilesIn.ExplicitReads==0&&FileClipboard.Copies.Count==3,"old batch key is active");
             Win.scenario="unavailable";EmptyTree(414);
             Must(Feedback.Current.Alert&&Feedback.Current.Text.Contains("仅复制长图"),"unavailable UIA pretended to have verified attachments");
             Win.scenario="ok";
-            Must(FileClipboard.Copies.Count==5&&FileClipboard.Copies.Last().Length==1&&FilesIn.ExplicitReads==3&&
+            Must(FileClipboard.Copies.Count==4&&FileClipboard.Copies.Last().Length==1&&FilesIn.ExplicitReads==0&&
                  Win.saved.Count+Win.copied.Count==0,"legacy files or unexpected UIA input");
-            Console.WriteLine("PASS real shortcut controller with simulated dark main window, absent UIA, screenshot warning, explicit PNG + PDF, no stale files, owner/sequence guards.");
+            Console.WriteLine("PASS real shortcut controller with simulated dark main window, absent UIA, screenshot warning, one shortcut, no stale files, owner/sequence guards.");
             Win.scenario="stalled";
             try{
                 EmptyTree(414);
                 Must(Feedback.Current.Alert&&Feedback.Current.Text.Contains("仅复制长图")&&
-                     FileClipboard.Copies.Count==6&&FileClipboard.Copies.Last().Length==1&&Probes==1,
+                     FileClipboard.Copies.Count==5&&FileClipboard.Copies.Last().Length==1&&Probes==1,
                      "stalled provider blocked selection or started a second probe");
             }finally{Win.scenario="ok";ResumeProvider.Set();}
             // The abandoned read is still allowed to return. Do not dismantle
@@ -175,7 +218,7 @@ static class PortTests {
             Console.WriteLine("PASS unresponsive provider: no extra UIA worker and screenshot only after timeout.");
             LayoutTests.Image=null;LayoutTests.Client=Rectangle.Empty;Cursor.Position=new Point(155,155);
             Begin(0);LineOverlay.Current.Pick(45);port.Shutdown();loop.Until(()=>Application.Exited);
-            Must(!LineOverlay.Visible&&Feedback.Current==null&&Win.KeysHeld.Count==0&&FileClipboard.Copies.Count==6,"exit leaked resources");
+            Must(!LineOverlay.Visible&&Feedback.Current==null&&Win.KeysHeld.Count==0&&FileClipboard.Copies.Count==5,"exit leaked resources");
             Console.WriteLine("PASS actual shortcut dispatch with simulated Windows. Message-only idle port, no toolbar, Esc, receipt, missing card, clipboard conflict, cross-app guard, clean exit.");
         }finally{On=false;SynchronizationContext.SetSynchronizationContext(before);}
     }

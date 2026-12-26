@@ -99,7 +99,8 @@ namespace SuiFu {
             System.Collections.IEnumerable rows;
             try{
                 var root=AutomationElement.FromHandle(target);
-                rows=root.FindAll(TreeScope.Descendants,ChatPane.MessageRows());
+                rows=root.FindAll(TreeScope.Descendants,new OrCondition(ChatPane.MessageRows(),
+                    new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ListItem)));
             }catch(Exception ex)when(result.AllowScreenshotOnly&&walk.Pages==0&&result.Files.Count==0&&
                 (ex is System.Runtime.InteropServices.COMException||ex is ElementNotAvailableException||
                  ex is InvalidOperationException||ex is UnauthorizedAccessException)){
@@ -116,6 +117,13 @@ namespace SuiFu {
                 var screen=Box(row);
                 var r=Rectangle.Intersect(screen,area);
                 if(r.Width<18||r.Height<1)continue;
+                string cls=data.ClassName;
+                bool generic=!ChatPane.KnownRow(cls);
+                if(generic){
+                    if(!string.IsNullOrEmpty(cls)&&cls!="ListItem"&&cls!="mmui::ChatItemView"&&cls!="mmui::ChatMsgItemView")continue;
+                    if(!ChatPane.InMessageList(row,area,pid))continue;
+                    cls="mmui::ChatBubbleReferItemView";
+                }
                 hasRows=true;
                 var local=new Rectangle(r.Left-area.Left,r.Top-area.Top,r.Width,r.Height);
                 var loc=new Rectangle(local.Left,walk.At+local.Top,local.Width,local.Height);
@@ -123,24 +131,35 @@ namespace SuiFu {
                 if(clipped.Width<18||clipped.Height<1)continue;
                 // A one-pixel overlap is still a split attachment. A viewport
                 // edge can heal on the next page, but a chosen line cannot.
-                if(data.ClassName!="mmui::ChatTextItemView"&&
+                if(cls!="mmui::ChatTextItemView"&&
                     (loc.Top<walk.Span.Top&&loc.Bottom>walk.Span.Top||
                      loc.Bottom>walk.Span.Bottom&&loc.Top<walk.Span.Bottom))
                     result.Seen.SplitCard=true;
                 if(clipped.Height<8)continue;
                 visible=true;
-                if(data.ClassName=="mmui::ChatTextItemView")continue;
+                if(cls=="mmui::ChatTextItemView")continue;
                 if(r.Width<65||r.Height<32||r.Top!=screen.Top||r.Bottom!=screen.Bottom||
                    !walk.Within(local)||!walk.SamePixels(frame,walk.At,local)){
                     // Do not read the name of a card beyond the screenshot.
-                    if(data.ClassName=="mmui::ChatImageItemView"||data.ClassName=="mmui::ChatFileItemView"||
-                       data.ClassName=="mmui::ChatBubbleItemView"||data.ClassName=="mmui::ChatBubbleReferItemView"||
-                       data.ClassName=="mmui::ChatVideoItemView")result.Seen.Partial(clipped);
+                    if(cls=="mmui::ChatImageItemView"||cls=="mmui::ChatFileItemView"||
+                       cls=="mmui::ChatBubbleItemView"||cls=="mmui::ChatBubbleReferItemView"||
+                       cls=="mmui::ChatVideoItemView")result.Seen.Partial(clipped);
                     continue;
                 }
                 bool img=false;string label=null;
-                string cls=data.ClassName;bool voice=cls=="mmui::ChatVoiceItemView";
+                bool voice=cls=="mmui::ChatVoiceItemView";
                 string text=voice?"":data.Name;
+                // Generic rows must use a complete media marker or a file
+                // card with its own name line. A filename in prose is inert.
+                if(generic){
+                    text=(text??"").Trim();
+                    if(text.Length==0||text.Length>1200)continue;
+                    if(text=="[语音]"||text=="[語音]"||text=="[Voice]")voice=true;
+                    if(!voice&&!Formats.VideoMessage(cls,text)){
+                        if(!Formats.Describe(cls,text,out img,out label))continue;
+                        if(!img&&!Formats.FileCard(text))continue;
+                    }
+                }
                 bool video=Formats.VideoMessage(cls,text);
                 if(!video&&!voice&&!Formats.Describe(cls,text,out img,out label))continue;
                 var item=result.Seen.Add(clipped,img,label);

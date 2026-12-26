@@ -1,12 +1,10 @@
-"""Compile the owner's vector cursor and page numerals into Windows resources.
+"""Compile the two-line island icon and page numerals into Windows resources.
 Run only to refresh the committed ICO and digit coverage masks. Standard builds
 are offline and never need a browser, Node or system fonts beyond Windows."""
 from pathlib import Path as P
-import os,struct,base64,re
+import os,struct,base64
 from playwright.sync_api import sync_playwright
 os.chdir(P(__file__).resolve().parents[1])
-svg=P('shortcut/sqrt3.svg').read_text()
-shape=re.findall('path d="([^"]+)"',svg)
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH","/usr/bin/chromium"),args=['--no-sandbox'])
     p=b.new_page()
@@ -22,7 +20,7 @@ with sync_playwright() as pw:
     P('shortcut/numerals.bin').write_bytes(glyphs)
     frames=[]
     for size in [16,20,24,32,40,48,64,128,256,512]:
-        data=p.evaluate("""([size,paths])=>{
+        data=p.evaluate("""size=>{
          const raw=document.createElement('canvas')
          const n=raw.width=raw.height=1024,g=raw.getContext('2d')
          g.scale(n/512,n/512)
@@ -40,38 +38,32 @@ with sync_playwright() as pw:
            g.fillStyle=d;g.fillRect(0,0,512,512)
          }
          const body=superellipse(21)
-         g.fillStyle='#e4ddcf';g.shadowColor='#3e32203d';g.shadowOffsetY=15;g.shadowBlur=24;g.fill(body)
+         g.fillStyle='#0f1013';g.shadowColor='#070b2340';g.shadowOffsetY=13;g.shadowBlur=21;g.fill(body)
          g.shadowBlur=g.shadowOffsetY=0;g.shadowColor='transparent';g.save();g.clip(body)
-         const bg=g.createLinearGradient(85,28,276,502)
-         bg.addColorStop(0,'#fffdf6');bg.addColorStop(.48,'#f5f1e8');bg.addColorStop(1,'#e9e6dd')
+         const bg=g.createLinearGradient(95,24,280,488)
+         bg.addColorStop(0,'#303237');bg.addColorStop(.66,'#101114');bg.addColorStop(1,'#070709')
          g.fillStyle=bg;g.fillRect(0,0,512,512)
-         layer(64,72,395,'#e4ba713d');layer(431,454,374,'#83acdf51');layer(318,111,251,'#ffffffde')
-         g.lineWidth=9;g.strokeStyle='#a188572a';g.stroke(body)
-         g.lineWidth=3;g.strokeStyle='#ffffffb5';g.stroke(superellipse(27))
+         layer(64,40,350,'#dae6ff10');layer(450,485,320,'#869dff0f')
+         g.lineWidth=10;g.strokeStyle='#ffffff1f';g.stroke(body)
+         g.lineWidth=2;g.strokeStyle='#ffffff26';g.stroke(superellipse(27))
          const b=size<=24
-         g.save();const w=b?401:369;g.translate(256-w/2,b?70:74);g.scale(w/220,w/220)
-         g.lineJoin='round';g.lineCap='round'
-         g.shadowColor='#44361926';g.shadowBlur=6;g.shadowOffsetY=5
-         for(let i=0;i<paths.length;i++){
-           g.strokeStyle='#1c2437';g.lineWidth=(b?[14,12.8,8.8]:[11.6,10.7,7.2])[i];g.stroke(new Path2D(paths[i]))
+         g.lineCap='round'
+         function line(y,x1,x2,c,dot,ring){
+           g.fillStyle=g.strokeStyle=c;g.lineWidth=b?37:30
+           g.beginPath();g.moveTo(x1,y);g.lineTo(x2,y);g.stroke()
+           g.beginPath();g.arc(dot,y,ring?38:51,0,Math.PI*2)
+           if(ring){g.lineWidth=b?32:26;g.stroke()}else g.fill()
          }
-         g.restore()
-         g.lineCap='round';g.strokeStyle='#255ee5';g.fillStyle='#255ee5'
-         g.lineWidth=b?19:11
-         g.beginPath();g.moveTo(104,382);g.lineTo(408,382);g.stroke()
-         for(const x of [104,408]){
-           g.beginPath();g.arc(x,382,b?15:12,0,Math.PI*2)
-           if(x===408&&!b){g.fillStyle='#f5f1e8';g.fill();g.lineWidth=7;g.stroke()}
-           else g.fill()
-         }
+         line(186,141,402,'#60e5c5',150,false)
+         line(326,110,322,'#9daaff',362,true)
          g.restore()
          let out=document.createElement('canvas');out.width=out.height=size
          const ctx=out.getContext('2d');ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high'
          ctx.drawImage(raw,0,0,size,size)
          return out.toDataURL().split(',')[1]
-        }""",[size,shape])
+        }""",size)
         png=base64.b64decode(data)
-        if size==512:P('build/stamp.png').write_bytes(png)
+        if size==512:P('docs/icon.png').write_bytes(png)
         else:frames.append((size,png))
     b.close()
 idx=struct.pack('<HHH',0,1,len(frames));data=b''

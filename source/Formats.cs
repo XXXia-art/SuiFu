@@ -62,6 +62,8 @@ namespace SuiFu {
               cls=="mmui::ChatBubbleReferItemView"&&videoTag.IsMatch(text??"");
         }
         static readonly Regex fileName=new Regex(@"^(?<name>[^\\/:*?""<>|\r\n]{1,140}\.[\p{L}0-9]{1,12})(?:$|\s+\d+(?:[.,]\d+)?\s*(?:B|[KMG]B)\b|\s*\|)",RegexOptions.IgnoreCase);
+        static readonly Regex cardHeader=new Regex(@"(?i)^\[?(?:文件|檔案|File)\]?[ \t]*\r?\n");
+        internal static bool FileCard(string text){return cardHeader.IsMatch(text);}
         public static bool Describe(string cls,string text,out bool image,out string name){
             name=null;image=cls=="mmui::ChatImageItemView";
             if(image)return true;
