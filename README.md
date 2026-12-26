@@ -2,6 +2,12 @@
 
 **在微信里点两处，在 AI 对话框里粘贴一次。** 随附 0.7 是一个约 200 KB 的 Windows 快捷键工具。没有主窗口、任务栏按钮、常驻的工具条或托盘菜单。
 
+**[下载随附 0.7 · Windows 10 / 11 x64 快捷键版（约 149 KB）](https://github.com/XXXia-art/SuiFu/raw/64684f5d1eb3fb249087dac3d4a77f2e6f746ddd/v0.7.0/SuiFu-0.7-Windows-x64.zip)**
+
+请下载 **SuiFu-0.7-Windows-x64.zip**，右键选择「全部解压」，再双击 **SuiFu.exe**。程序会在后台等待。若没有自动下载，打开[压缩包文件页](https://github.com/XXXia-art/SuiFu/blob/64684f5d1eb3fb249087dac3d4a77f2e6f746ddd/v0.7.0/SuiFu-0.7-Windows-x64.zip)，点击右上角的 **Download raw file**。绿色 **Code** 菜单里的 **Download ZIP** 只包含源码。
+
+[发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.0)　·　[10 秒演示](https://github.com/XXXia-art/SuiFu/raw/64684f5d1eb3fb249087dac3d4a77f2e6f746ddd/v0.7.0/SuiFu-0.7-Motion.mp4)　·　[离线交互演示](https://github.com/XXXia-art/SuiFu/raw/64684f5d1eb3fb249087dac3d4a77f2e6f746ddd/v0.7.0/SuiFu-0.7-Gesture.html)　·　[长图与附件样例](https://github.com/XXXia-art/SuiFu/raw/64684f5d1eb3fb249087dac3d4a77f2e6f746ddd/v0.7.0/SuiFu-0.7-Selected.zip)　·　[校验值](https://github.com/XXXia-art/SuiFu/blob/64684f5d1eb3fb249087dac3d4a77f2e6f746ddd/v0.7.0/SHA256SUMS.txt)　·　[旧版 0.5](https://github.com/XXXia-art/SuiFu/releases/tag/v0.5.0)
+
 ![随附两笔选段的离线交互演示，左侧说明只在样例中出现](docs/preview.png)
 
 [使用说明](build/guide.txt)　·　[导出长图示例](docs/selected.png)　·　[图标](docs/icon.png)
