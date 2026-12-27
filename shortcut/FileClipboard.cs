@@ -14,6 +14,20 @@ namespace SuiFu {
         [DllImport("kernel32.dll")]static extern bool GlobalUnlock(IntPtr h);
         [DllImport("kernel32.dll")]static extern IntPtr GlobalFree(IntPtr h);
         [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern uint DragQueryFile(IntPtr h,uint i,StringBuilder data,uint length);
+        // An attempted copy in WeChat can leave one temporary file in the
+        // clipboard. Never clear an earlier or intervening user clipboard.
+        public static bool DiscardTransfer(IntPtr owner,uint source,uint initial,uint observed){
+            if(owner==IntPtr.Zero||source==0||initial==observed)return false;
+            for(int i=0;i<6;i++){
+                if(Win.GetClipboardSequenceNumber()!=observed)return false;
+                if(!OpenClipboard(owner)){Thread.Sleep(18);continue;}
+                try{
+                    if(Win.GetClipboardSequenceNumber()!=observed||Win.Pid(Win.GetClipboardOwner())!=source)return false;
+                    return EmptyClipboard();
+                }finally{CloseClipboard();}
+            }
+            return false;
+        }
         public static bool Publish(IntPtr owner,string[] paths,uint expected){
             if(owner==IntPtr.Zero)return false;
             var block=Delivery.EncodeDrop(paths);

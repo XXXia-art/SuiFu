@@ -47,6 +47,7 @@ namespace SuiFu {
         PocketBatch displayed;
         PocketState Mode{get{return art.State;}}
         bool Open{get{return Mode==PocketState.Settings;}}
+        bool AwaitingPdf{get{return displayed!=null&&displayed.NeedsReference;}}
         bool Announcing{get{return Mode==PocketState.Warning||Mode==PocketState.Loaded||Mode==PocketState.Sealed;}}
         public bool Recording{get;private set;}
         const string Hint="有附件时自动一起复制";
@@ -146,7 +147,10 @@ namespace SuiFu {
             menu.Items.Add(reopen);
             toggle=new Forms.ToolStripMenuItem("暂停快捷键",null,(s,e)=>Change(!port.Active,port.Binding));
             menu.Items.Add(toggle);
-            menu.Opening+=(s,e)=>{reopen.Enabled=port.IsCurrent(port.Last)&&!clicking;};
+            menu.Opening+=(s,e)=>{
+                reopen.Enabled=port.IsCurrent(port.Last)&&!clicking;
+                reopen.Text=port.Last!=null&&port.Last.NeedsReference?"核对待复制的 PDF":"查看上次复制";
+            };
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("退出随附",null,(s,e)=>port.Shutdown());
             icon=Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath);
@@ -266,25 +270,42 @@ namespace SuiFu {
             DrawCards(loaded);
             Place(head,art.X,art.Y);head.Width=art.BodyWidth;head.Height=art.BodyHeight;
             Describe(head,Open?"收起设置，拖动可移动":loaded?
-                (reviewing?"收起上次复制，右键设置":"合上文件袋，右键设置"):sealedBag?
+                (AwaitingPdf?"未复制。请点金属扣，选择从同一条消息另存的 PDF。":
+                reviewing?"收起上次复制，右键设置":"合上文件袋，右键设置"):sealedBag?
                 "重新查看本次文件，右键设置":"随附  ·  点袋身设置，拖动可移动");
             string title=idle?(port.Active?"在微信中选段  ·  "+port.Binding:"设置截取快捷键"):loaded?
-                "再次复制全部 "+displayed.Count+" 项":Open?"收起设置":sealedBag?"查看本次文件":"收起提示";
+                (AwaitingPdf?"选择原 PDF 核对，通过后复制全部 "+displayed.Count+" 项":"再次复制全部 "+displayed.Count+" 项"):Open?"收起设置":sealedBag?"查看本次文件":"收起提示";
             stud.IsEnabled=true;
             Describe(stud,title);
             metal.Source=PocketArt.Sprite(idle?"plus":loaded?"copy":sealedBag?"stud":"dismiss");
             metal.Width=metal.Height=compact?28:36;
             Place(stud,compact?512:506,compact?186:181);
-            string caption=idle?(port.Active?"":"已暂停"):loaded?"共 "+displayed.Count+" 项":
+            string caption=idle?(port.Active?"":"已暂停"):loaded?(AwaitingPdf?"核对 PDF":"共 "+displayed.Count+" 项"):
                 sealedBag?"已复制":alert?"请核对":"";
             Caption(caption,compact);Fade(label,sealedBag?184:98,animate);
-            live.Text=loaded?(reviewing?"上次复制，共 ":"已复制，共 ")+displayed.Count+" 项":alert?Part<TextBlock>("Summary").Text:caption;
+            live.Text=loaded?(AwaitingPdf?"尚未复制。点金属扣选择原 PDF 进行核对。":
+                (reviewing?"上次复制，共 ":"已复制，共 ")+displayed.Count+" 项"):alert?Part<TextBlock>("Summary").Text:caption;
             if(!window.IsVisible)window.Show();
             Constrain();
             if(Announcing){
                 linger.Interval=alert?6200:sealedBag?1850:displayed.Pages>1?6400:3200;
-                linger.Start();
+                if(!loaded||!AwaitingPdf)linger.Start();
             }
+        }
+        string[] PickReferences(PocketBatch batch){
+            var slots=batch.ReferenceSlots();
+            var refs=new string[slots.Length];
+            for(int i=0;i<slots.Length;i++){
+                if(!port.IsCurrent(batch))return null;
+                var picker=new Microsoft.Win32.OpenFileDialog{
+                    Title="选择原件核对 · "+batch.Name(slots[i])+"  ("+(i+1)+"/"+slots.Length+")",
+                    Filter="PDF 原件 (*.pdf)|*.pdf",CheckFileExists=true,Multiselect=false,
+                    DereferenceLinks=false,RestoreDirectory=true
+                };
+                if(picker.ShowDialog(window)!=true)return null;
+                refs[i]=picker.FileName;
+            }
+            return refs;
         }
         async void PressStud(){
             if(disposed||capturing||clicking)return;
@@ -299,7 +320,20 @@ namespace SuiFu {
                     int ticket=generation;
                     clicking=true;stud.IsEnabled=false;Caption("核对中");
                     var dispatcher=window.Dispatcher;
-                    bool ok=await port.CopyAgain(displayed).ConfigureAwait(false);
+                    var selected=displayed;
+                    bool pending=AwaitingPdf;
+                    uint before=Win.GetClipboardSequenceNumber();
+                    string[] refs=null;
+                    if(pending){
+                        try{refs=PickReferences(selected);}
+                        catch(Exception){
+                            if(!disposed&&!capturing&&ticket==generation)Alert("无法打开 PDF 选择框。请从托盘重新核对。");
+                            return;
+                        }
+                        if(disposed||capturing||ticket!=generation)return;
+                        if(refs==null){Present(PocketState.Loaded,false);return;}
+                    }
+                    bool ok=await port.CopyAgain(selected,refs,before).ConfigureAwait(false);
                     // A file check can finish on a pool thread, even when the
                     // button originally belonged to the WinForms message pump.
                     if(dispatcher.HasShutdownStarted)return;
@@ -307,6 +341,7 @@ namespace SuiFu {
                         if(ticket!=generation||disposed||capturing)return;
                         clicking=false;stud.IsEnabled=true;
                         if(ok)Present(PocketState.Sealed);
+                        else if(pending)Alert("原件未能匹配或剪贴板已变。请从托盘重新核对 PDF。");
                         else Alert("文件或剪贴板已变化，未再次复制。请重新选取聊天。");
                     }));
                     break;
@@ -405,7 +440,7 @@ namespace SuiFu {
         void Fold(){
             // Opening the history entry must not announce a new clipboard
             // write. The stud can explicitly re-publish a verified set.
-            if(Mode==PocketState.Loaded&&!reviewing)Present(PocketState.Sealed);
+            if(Mode==PocketState.Loaded&&!reviewing&&!AwaitingPdf)Present(PocketState.Sealed);
             else Finish();
         }
         void Finish(){
@@ -430,7 +465,7 @@ namespace SuiFu {
             }else{
                 toggle.Enabled=true;
                 if(!string.IsNullOrEmpty(message)){
-                    if(warn||!port.IsCurrent(port.Last))Alert(message);
+                    if(!port.IsCurrent(port.Last)||(warn&&!port.Last.NeedsReference))Alert(message);
                     else{displayed=port.Last;page=0;Present(PocketState.Loaded);}
                 }else if(restore)Reveal();
             }

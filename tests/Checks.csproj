@@ -22,6 +22,8 @@
     <Compile Include="../source/SelectionBatch.cs"/>
     <Compile Include="../source/Packet.cs"/>
     <Compile Include="../source/Formats.cs"/>
+    <Compile Include="../source/ContentChecks.cs"/>
+    <Compile Include="../source/PhotoProof.cs"/>
     <Compile Include="../source/Walk.cs"/>
     <Compile Include="../source/WeChatMenu.cs"/>
     <Compile Include="../source/MessageCommands.cs"/>

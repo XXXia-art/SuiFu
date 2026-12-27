@@ -21,8 +21,9 @@ namespace SuiFu {
             owner.GetType().GetMethod(name,NonPublic).Invoke(owner,args);
         }
         static void Check(bool ok,string reason){if(!ok)throw new Exception(reason);}
-        static PocketBatch Batch(string[] filenames){
+        static PocketBatch Batch(string[] filenames,bool pending=false){
             var job=new Delivery();
+            if(pending)Field<System.Collections.Generic.SortedSet<int>>(job,"references").Add(1);
             foreach(var name in filenames)job.Files.Add(new Asset(name,new byte[]{42}));
             return (PocketBatch)Activator.CreateInstance(typeof(PocketBatch),NonPublic,null,new object[]{job,filenames},null);
         }
@@ -86,6 +87,22 @@ namespace SuiFu {
                     Check(art.State==PocketState.Loaded&&Field<bool>(instance,"reviewing"),"tray preview");
                     Call(instance,"Fold");
                     Check(art.State==PocketState.Idle,"preview announced a new copy");
+                    foreach(int count in new[]{2,3,6}){
+                        var waiting=Batch(all.Take(count).ToArray(),true);
+                        instance.SetCapturing(true);
+                        typeof(ShortcutPort).GetProperty("Last").SetValue(port,waiting);
+                        instance.SetCapturing(false,"请选择 PDF 核对",true);
+                        show(PocketState.Loaded);
+                        Check((string)label.Tag=="核对 PDF"&&!Field<Forms.Timer>(instance,"linger").Enabled,
+                            "pending state announced success or auto-folded");
+                        if(count>5){
+                            var ink=(System.Windows.Shapes.Path)window.FindName("Ivory");
+                            var pager=(StackPanel)window.FindName("Pager");
+                            Check(Canvas.GetLeft(label)+ink.Data.Bounds.Right+2<Canvas.GetLeft(pager),"review label reaches pager");
+                        }
+                        save("pending-"+count);Call(instance,"Fold");
+                        Check(art.State==PocketState.Idle,"pending state falsely sealed");
+                    }
                     // A missing file must show warning on the UI dispatcher even
                     // if a hosting application did not set an ambient context.
                     var missing=Batch(new[]{Path.Combine(temp,"missing","01_聊天记录.png")});

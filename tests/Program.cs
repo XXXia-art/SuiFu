@@ -41,6 +41,7 @@ static class Check {
   Console.WriteLine($"Exact pixels {width}x{height}  viewport {view}  dy {dir*step}  frames {s.Count}");
  }
  public static int Main(string[] args) {
+  if(args.Length>0&&args[0]=="--integrity"){IntegrityTests.Run();return 0;}
   if(args.Length>0&&args[0]=="--window"){WindowTests.Run();return 0;}
   if(args.Length>0 && args[0]=="--replay")return Replay.Run(args);
   if(args.Length>0&&args[0]=="--lines"){LineTests.Run();return 0;}

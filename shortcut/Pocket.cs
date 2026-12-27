@@ -10,6 +10,11 @@ namespace SuiFu {
         readonly string[] paths;
         readonly long[] lengths;
         readonly byte[][] hashes;
+        readonly int[] references;
+        readonly string home;
+        bool confirmed;
+        public bool NeedsReference {get{return references.Length!=0&&!confirmed;}}
+        public int[] ReferenceSlots(){return (int[])references.Clone();}
         public int Count {get{return paths.Length;}}
         public int Pages {get{return Math.Max(1,(Count+2)/4);}}
         public string Name(int index){return Path.GetFileName(paths[index]);}
@@ -48,14 +53,45 @@ namespace SuiFu {
         public static double Left(int shown,int slot){
             return (Width(shown)-76-(shown-1)*Step(shown))*.5+slot*Step(shown);
         }
-        PocketBatch(Delivery job,string[] saved){
+        internal PocketBatch(Delivery job,string[] saved){
+            home=job.Home;
+            references=job.ReferenceSlots();
             paths=(string[])saved.Clone();
             lengths=job.Files.Select(f=>f.Bytes.LongLength).ToArray();
             using(var sha=SHA256.Create())hashes=job.Files.Select(f=>sha.ComputeHash(f.Bytes)).ToArray();
         }
         public static PocketBatch Prepare(Delivery job,string[] saved){
-            if(!job.Complete||!job.SavedExactly(saved))return null;
-            return new PocketBatch(job,saved);
+            if((!job.Complete&&!job.NeedsReference)||!job.SavedExactly(saved))return null;
+            return job.Snapshot;
+        }
+        // Do not use a copy of our own output as independent evidence. The
+        // selected paths never become part of the batch or retained history.
+        bool MatchesReferences(string[] originals){
+            if(originals==null||originals.Length!=references.Length||String.IsNullOrEmpty(home))return false;
+            var root=home.TrimEnd(Path.DirectorySeparatorChar,Path.AltDirectorySeparatorChar)+Path.DirectorySeparatorChar;
+            using(var sha=SHA256.Create()){
+                for(int i=0;i<references.Length;i++){
+                    int index=references[i];
+                    var p=originals[i];
+                    if(string.IsNullOrWhiteSpace(p)||!Path.IsPathRooted(p))return false;
+                    p=Path.GetFullPath(p);
+                    if(p.StartsWith(root,StringComparison.OrdinalIgnoreCase)||Formats.Extension(p)!="pdf")return false;
+                    var file=FilesIn.ReadLocal(p);
+                    if(file==null||file.Bytes.LongLength!=lengths[index]||
+                       !sha.ComputeHash(file.Bytes).SequenceEqual(hashes[index]))return false;
+                }
+            }
+            return true;
+        }
+        // Explicit user gesture only. Always publish the original, ordered
+        // batch under a read lease, never the file picked for comparison.
+        public bool Republish(string[] originals,Func<string[],bool> publish){
+            if(NeedsReference&&!MatchesReferences(originals))return false;
+            using(var lease=Verify()){
+                if(lease==null||!publish(Paths()))return false;
+                confirmed=true;
+                return true;
+            }
         }
         // Keep these handles until the explicit copy command has either
         // verified the OS clipboard or failed. A modified batch is rejected

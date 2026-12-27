@@ -103,6 +103,9 @@ namespace SuiFu {
             public void Dispose(){}
         }
         public struct Rect{public int left,top,right,bottom;}
+        // The production preview decoder is Windows GDI+. The mock never
+        // invents a visual match when it has no decoder.
+        public static byte[] PhotoSamples(byte[] data,Size size)=>null;
         public static uint seq=1;
         public static Rectangle ClientArea(IntPtr h)=>LayoutTests.Client;
         public static int at,w,h,view;
@@ -112,6 +115,9 @@ namespace SuiFu {
         public static int front;
         public static AutomationElement Desktop,Chat;
         public static List<string> saved=new(),copied=new();
+        // Optional private disk fixture. These paths are supplied only through
+        // the simulated WeChat menu, never by an application directory search.
+        public static Func<string,bool,string> StorageFile;
         public static IntPtr GetForegroundWindow()=>new IntPtr(front);
         public static bool ValidTarget(Rectangle r,IntPtr handle)=>handle.ToInt32()==1&&front==1;
         public static bool GetWindowRect(IntPtr handle,out Rect bounds){bounds=new Rect{left=0,top=0,right=LayoutTests.Client.IsEmpty?w:LayoutTests.Client.Width,bottom=LayoutTests.Client.IsEmpty?view+(PortTests.On?110:0):LayoutTests.Client.Height};return true;}
@@ -166,7 +172,8 @@ namespace SuiFu {
             dialog.Add(new AutomationElement{ControlType=ControlType.Button,AutomationId="2",Name="取消",Behavior=new InvokePattern{Invoke=Close}});
             dialog.Add(new AutomationElement{ControlType=ControlType.Button,AutomationId="1",Name="保存(S)",Behavior=new InvokePattern{Invoke=()=>{
                 if(!value.Value.StartsWith(WeChatMenu.WorkingRoot+Path.DirectorySeparatorChar)||File.Exists(value.Value))throw new Exception("unsafe target");
-                File.Copy("web/media/"+row.File,value.Value,false);
+                string source=scenario=="pdf-conflict"&&row.File=="验收要求.pdf"?"其他项目.pdf":row.File;
+                File.Copy(StorageFile!=null?StorageFile(source,true):"web/media/"+source,value.Value,false);
                 saved.Add(row.File);Close();
             }}});
         }
@@ -193,12 +200,14 @@ namespace SuiFu {
             option("删除",()=>throw new Exception("unexpected command"));
             if(scenario=="menu"&&hit.File=="验收要求.pdf")return true;
             bool picture=Formats.Picture(hit.File);
-            if(hit.File!="验收要求.pdf")option("复制",()=>{
+            if(hit.File!="验收要求.pdf"||scenario!="save-only"&&scenario!="mismatch")option("复制",()=>{
                 copied.Add(hit.File);
-                clip=new Asset(picture?"剪贴板副本-01.png":hit.File,File.ReadAllBytes("web/media/"+hit.File));
+                clip=StorageFile!=null?FilesIn.ReadLocal(StorageFile(hit.File,false)):
+                    new Asset(picture?"剪贴板副本-01.png":hit.File,File.ReadAllBytes("web/media/"+hit.File));
                 seq++;Close();
             });
-            if(scenario!="bitmap"||!picture)option("另存为...",()=>Save(hit));
+            if((scenario!="bitmap"||!picture)&&(scenario!="copy-only"||hit.File!="验收要求.pdf"))
+                option("另存为...",()=>Save(hit));
             return true;
         }
     }
@@ -236,12 +245,13 @@ static class ProviderTest {
             if(variant=="switch")Require(!result.CheckedAll&&reason.Contains("窗口"),"changed foreground ignored");
             if(variant=="owner")Require(!result.CheckedAll&&reason.Contains("剪贴板"),"clipboard conflict ignored");
             if(variant=="bitmap")Require(result.Seen.Rows.Count(r=>r.method=="剪贴板副本"&&r.issue!=null)==2,"bitmap marked original");
+            if(variant=="pdf-conflict")Require(result.Seen.Rows.Any(r=>r.issue!=null&&r.issue.Contains("PDF")),"different PDF content");
             if(variant=="menu")Require(result.Files.Count==3&&n==4,"missing menu not tracked");
             if(variant=="mismatch")Require(Win.saved.Count==0&&n==4,"changed filename");
             return;
         }
         Require(reason.Length==0&&n==4&&result.CheckedAll&&result.Seen.Reliable,"capture not verified");
-        Require(Win.saved.Count==3&&Win.copied.Count==3&&result.Files.Count==4,"wrong number of menu invocations");
+        Require(Win.saved.Count==3&&Win.copied.Count==4&&result.Files.Count==4,"wrong number of menu invocations");
         var rows=result.Seen.Rows.OrderBy(a=>a.bounds.Top).ToArray();
         Require(rows.Select(r=>r.bounds.Y).SequenceEqual(new[]{256,658,956,1288}),"wrong row");
         Require(rows.Select(r=>r.asset.Name).SequenceEqual(new[]{"旧方案-A.png","导轨座-B.png","验收要求.pdf","用料清单.csv"}),"wrong order");
@@ -262,7 +272,7 @@ static class ProviderTest {
         Win.w=input.ReadInt32();Win.h=input.ReadInt32();Win.view=608;
         Win.px=new int[Win.w*Win.h];
         Buffer.BlockCopy(input.ReadBytes(Win.px.Length*4),0,Win.px,0,Win.px.Length*4);
-        foreach(var test in new[]{"ok","menu","edge","owner","switch","bitmap","mismatch"})Case(test);
+        foreach(var test in new[]{"ok","menu","edge","owner","switch","bitmap","mismatch","pdf-conflict"})Case(test);
         Case("ok",true);
         return 0;
     }

@@ -25,5 +25,5 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XXXia-art/SuiFu/raw/28adf7d5c55d7ddbf5e12716fdb00e67420ec62d/v0.7.1/SuiFu-0.7.1-Windows-x64.zip" title="下载随附 0.7.1，适用于 Windows 10 和 11 x64"><strong>Windows 0.7.1 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">0.9 动效</a> · <a href="docs/guide.md">指南</a>
+  <a href="https://github.com/XXXia-art/SuiFu/raw/2c5ac98508aff829299150c3fa3fd2e8c7d8404e/v0.9.1/SuiFu-0.9.1-Windows-x64.zip" title="下载随附 0.9.1，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.1 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="docs/guide.md">指南</a>
 </p>

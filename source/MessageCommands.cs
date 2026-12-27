@@ -138,20 +138,43 @@ namespace SuiFu {
                 if(!Back())throw new InvalidOperationException("微信菜单没有关闭或聊天位置已改变。");
                 popup=null;
             }
-            if(chosen==null&&allowSave){
-                method="另存为";
+            bool pdf=!item.image&&!item.video&&item.name!=null&&Formats.Extension(item.name)=="pdf";
+            Asset saved=null;
+            if(allowSave&&(chosen==null||pdf||item.image)){
+                // Use the same verified card again. Opening a different popup
+                // or switching chats must not silently confirm the first copy.
                 if(popup==null)popup=OpenMenu(hit,frame);
                 if(popup!=null){
-                    if(InvokeMenu(popup,true))chosen=SaveFromDialog(item);
+                    if(InvokeMenu(popup,true))saved=SaveFromDialog(item);
                     else Dismiss(popup);
                 }
             }else if(popup!=null)Dismiss(popup);
             if(!Back())throw new InvalidOperationException("未回到同一处消息，已停止取件。");
+            if(item.image&&(saved!=null||chosen!=null)){
+                string issue;
+                chosen=PhotoProof.Choose(chosen,saved,item.bounds,out issue);
+                if(chosen==null){item.issue=issue;return;}
+                if(ReferenceEquals(chosen,saved))method="另存为";
+            }else if(pdf&&chosen!=null&&saved!=null){
+                if(!chosen.Bytes.SequenceEqual(saved.Bytes)){
+                    item.issue="同一张卡片的两份 PDF 内容不同";return;
+                }
+                method=AttachmentRow.Compared;
+            }else if(chosen==null&&saved!=null){
+                chosen=saved;method="另存为";
+            }
             if(chosen==null&&bitmap!=null){
                 method="剪贴板副本";
                 chosen=new Asset("剪贴板副本-"+(result.Files.Count+1).ToString("00")+".png",bitmap.Bytes);
             }
-            if(chosen==null){item.issue="微信未提供文件，可能未下载或已过期";return;}
+            if(chosen==null){
+                item.issue=pdf?"PDF 未取到或不完整，请重新下载":
+                    item.image?"图片未取到或不完整，请查看原图":"微信未提供文件，可能未下载或已过期";
+                return;
+            }
+            if(Formats.Extension(chosen.Name)=="png"&&!ContentChecks.PngPixels(chosen.Bytes)){
+                item.issue="图片下载不完整，请下载后重试";return;
+            }
             FilesIn.Append(result.Files,chosen,file=>{
                 result.Link(file,item.bounds);
                 item.asset=file;item.method=method;

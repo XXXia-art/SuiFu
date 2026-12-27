@@ -20,7 +20,8 @@ def native():
     exe=Path('build/bin/SuiFu.exe').read_bytes()
     layers=list(Path('shortcut/art').glob('*.png'))
     assert len(layers)==19 and all(p.read_bytes() in exe for p in layers)
-    assert '查看上次复制' in source and 'CopyAgain(displayed)' in source
+    assert '查看上次复制' in source and 'port.CopyAgain(' in source
+    assert '核对待复制的 PDF' in source and 'PickReferences(' in source and '核对 PDF' in source
     assert 'Ctrl + Alt + B' not in Path('shortcut/Port.cs').read_text()
     assert 'Penmanship' not in Path('source/LineOverlay.cs').read_text()
     print('PASS named native controls, templates, initial size and non-activating Windows surface.')

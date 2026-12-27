@@ -44,6 +44,10 @@ namespace SuiFu {
     }
     static class FileClipboard {
         public static readonly List<string[]> Copies=new();
+        public static bool DiscardTransfer(IntPtr hwnd,uint pid,uint initial,uint observed){
+            if(pid!=10||observed==initial||observed!=Win.seq)return false;
+            Win.seq++;return true;
+        }
         public static bool Publish(IntPtr hwnd,string[] paths,uint seq){
             if(!paths.All(File.Exists)||seq!=Win.seq||hwnd.ToInt32()!=500)throw new Exception("bad handoff");
             Copies.Add(paths);Win.seq++;return true;
@@ -199,6 +203,23 @@ static class PortTests {
             Win.front=12;port.Press(414);WaitForReceipt();
             Must(Feedback.Current.Alert&&FileClipboard.Copies.Count==2,"accepted a different app");Win.front=1;
             Must(FilesIn.ExplicitReads==0,"clipboard pre-read by normal mode");
+            Win.scenario="copy-only";
+            Begin(535);LineOverlay.Current.Pick(50);LineOverlay.Current.Pick(505);WaitForReceipt();
+            var pending=port.Last;
+            Must(pending!=null&&pending.NeedsReference&&Feedback.Current.Alert&&Feedback.Current.Text.Contains("未复制")&&
+                 FileClipboard.Copies.Count==2,"pending reference was announced as success");
+            bool Confirm(uint prior){
+                var task=port.CopyAgain(pending,new[]{Path.GetFullPath("web/media/验收要求.pdf")},prior);
+                loop.Until(()=>task.IsCompleted);
+                return task.GetAwaiter().GetResult();
+            }
+            var oldSequence=Win.seq++;
+            Must(!Confirm(oldSequence)&&pending.NeedsReference&&FileClipboard.Copies.Count==2,"overwrote clipboard during picker");
+            Must(Confirm(Win.seq)&&!pending.NeedsReference&&FileClipboard.Copies.Count==3&&
+                 FileClipboard.Copies[2].SequenceEqual(pending.Paths()),"reference handoff failed");
+            FileClipboard.Copies.RemoveAt(2);
+            Win.scenario="ok";
+            Console.WriteLine("PASS pending receipt, reference handoff and clipboard change during picker.");
             // The simulated screenshot is the only source of layout here.
             // No other shortcut may consume a previous clipboard batch.
             LayoutTests.Client=new Rectangle(0,0,300+Win.w+7,Win.view+185);

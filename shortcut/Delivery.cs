@@ -12,6 +12,11 @@ namespace SuiFu {
         public readonly List<Folio> Pins=new List<Folio>();
         public bool Complete {get;private set;}
         public bool ScreenshotOnly {get;private set;}
+        readonly SortedSet<int> references=new SortedSet<int>();
+        public bool NeedsReference {get{return references.Count!=0;}}
+        internal int[] ReferenceSlots(){return references.ToArray();}
+        internal PocketBatch Snapshot {get;private set;}
+        internal string Home {get;private set;}
         public string Reason {get;private set;}
         public uint Expected {get;private set;}
         public struct Folio{
@@ -25,10 +30,10 @@ namespace SuiFu {
         static bool Verified(Outcome r,AttachmentRow row){
             var file=row.asset;
             if(!Inside(r,row)||file==null||row.issue!=null||row.voice||
-               (row.method!="复制"&&row.method!="另存为")||!r.Files.Skip(1).Contains(file)||
+               (row.method!="复制"&&row.method!="另存为"&&row.method!=AttachmentRow.Compared)||!r.Files.Skip(1).Contains(file)||
                file.Name==null||file.Name.StartsWith("剪贴板副本-",StringComparison.Ordinal)||
                !Asset.Valid(file.Name,file.Bytes)||!r.Rows.TryGetValue(file,out var boxes)||!boxes.Contains(row.bounds))return false;
-            if(row.image)return Asset.IsImage(file.Name);
+            if(row.image)return PhotoProof.Usable(file,row.bounds);
             if(row.video)return Formats.Video(file.Name);
             return !string.IsNullOrEmpty(row.name)&&string.Equals(file.Name,row.name,StringComparison.OrdinalIgnoreCase);
         }
@@ -62,13 +67,27 @@ namespace SuiFu {
                     job.Files.Add(new Asset(number.ToString("00")+"_"+f.Name,f.Bytes));
                     total+=f.Bytes.Length;
                 }
+                // A matching basename (even with matching length) is not a
+                // revision check. One-route PDFs need a user-supplied original.
+                if(Formats.Extension(f.Name)=="pdf"&&row.method!=AttachmentRow.Compared)
+                    job.references.Add(number-1);
                 job.Pins.Add(new Folio(row.bounds.Y+row.bounds.Height/2,number));
             }
-            job.Complete=ok&&used.Count==r.Files.Count-1&&r.Files.Skip(1).All(f=>used.ContainsKey(f))&&
+            bool assembled=ok&&used.Count==r.Files.Count-1&&r.Files.Skip(1).All(f=>used.ContainsKey(f))&&
                 r.Rows.Count==used.Count&&r.Rows.All(pair=>used.ContainsKey(pair.Key)&&pair.Value.All(b=>
                     r.Seen.Rows.Any(row=>row.asset==pair.Key&&row.bounds==b)));
-            if(!job.Complete&&job.Reason.Length==0)job.Reason="部分附件无法确认";
-            if(job.Complete&&job.Pins.Count>0&&r.ChatPixels!=null){
+            // A partial, changed or untrusted batch must never be unlockable
+            // through the reference picker.
+            if(!assembled)job.references.Clear();
+            job.Complete=assembled&&!job.NeedsReference;
+            if(job.NeedsReference)job.Reason="请选择原 PDF 核对";
+            if(!assembled){
+                var first=r.Seen.Rows.FirstOrDefault(x=>x.issue!=null&&
+                    (x.issue.Contains("PDF")||x.issue.Contains("缩略图")||x.issue.Contains("图片")));
+                if(first!=null)job.Reason=first.issue;
+                if(job.Reason.Length==0)job.Reason="部分附件无法确认";
+            }
+            if(assembled&&job.Pins.Count>0&&r.ChatPixels!=null){
                 // Keep every chat pixel. If there isn't enough room for a
                 // margin within the image limits, use the original PNG.
                 int width;
@@ -83,7 +102,9 @@ namespace SuiFu {
         public string[] Save(string home){
             var packet=Packet.FromNative(Files);
             if(written!=null)throw new InvalidOperationException();
+            Home=Path.GetFullPath(home);
             written=packet.Publish(Path.Combine(home,Complete||ScreenshotOnly?"Outbox":"Review"));
+            if(Complete||ScreenshotOnly||NeedsReference)Snapshot=new PocketBatch(this,written);
             return (string[])written.Clone();
         }
         internal bool SavedExactly(string[] paths){
@@ -91,13 +112,13 @@ namespace SuiFu {
         }
         public bool CopyVerified(string[] paths,Func<uint> sequence,Func<string[],uint,bool> publish){
             if(usedOnce||!Complete&&!ScreenshotOnly||!SavedExactly(paths)||sequence()!=Expected)return false;
-            for(int i=0;i<paths.Length;i++){
-                var file=new FileInfo(paths[i]);
-                if(!file.Name.StartsWith((i+1).ToString("00")+"_")||!file.Exists||
-                   file.Length!=Files[i].Bytes.Length||(file.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+            // The first publication needs the same content guard as a re-copy.
+            // A same-length substitution in Outbox must not pass.
+            using(var lease=Snapshot.Verify()){
+                if(lease==null||sequence()!=Expected)return false;
+                usedOnce=true;
+                return publish((string[])written.Clone(),Expected);
             }
-            usedOnce=true;
-            return publish(paths,Expected);
         }
         string[] written;
         bool usedOnce;

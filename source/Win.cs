@@ -79,6 +79,33 @@ namespace SuiFu {
                 else for(int y=0;y<b.Height;y++)Marshal.Copy(pixels,y*b.Width,IntPtr.Add(bits.Scan0,y*bits.Stride),b.Width);
             }finally{b.UnlockBits(bits);}
         }
+        // Two versions of an image may have the same aspect ratio and still
+        // depict different drawings. Compare the displayed scene at a small,
+        // common scale before preferring a higher resolution export.
+        internal static byte[] PhotoSamples(byte[] bytes,Size size){
+            if(size.Width<=0||size.Height<=0||(long)size.Width*size.Height>40000000||
+               size.Width>32767||size.Height>32767)return null;
+            try{
+                using(var input=new MemoryStream(bytes,false))
+                using(var source=Image.FromStream(input,false,true))
+                using(var preview=new Bitmap(48,48,PixelFormat.Format24bppRgb)){
+                    if(source.Size!=size)return null;
+                    using(var g=Graphics.FromImage(preview)){
+                        g.Clear(Color.White);
+                        g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;
+                        g.DrawImage(source,new Rectangle(0,0,48,48),0,0,size.Width,size.Height,GraphicsUnit.Pixel);
+                    }
+                    var samples=new byte[48*48*3];
+                    var bits=preview.LockBits(new Rectangle(0,0,48,48),ImageLockMode.ReadOnly,PixelFormat.Format24bppRgb);
+                    try{
+                        for(int i=0;i<48;i++)Marshal.Copy(IntPtr.Add(bits.Scan0,i*bits.Stride),samples,i*144,144);
+                    }finally{preview.UnlockBits(bits);}
+                    return samples;
+                }
+            }catch(ArgumentException){return null;}
+             catch(ExternalException){return null;}
+             catch(OutOfMemoryException){return null;}
+        }
         public static byte[] Png(int width,int height,int[] output){
             if(output.Length!=checked(width*height))throw new ArgumentException("长图尺寸不符");
             using(var b=new Bitmap(width,height,PixelFormat.Format32bppRgb)){

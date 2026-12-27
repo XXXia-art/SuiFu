@@ -4,12 +4,12 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import os,shutil,hashlib,struct,zlib
 os.chdir(P(__file__).resolve().parents[1])
 out=P(os.environ.get('OUTPUT_DIR','deliver'));out.mkdir(parents=True,exist_ok=True)
-prefix='SuiFu-0.9-'
+prefix='SuiFu-0.9.1-'
 def pack(name,files):
  path=out/(prefix+name)
  with ZipFile(path,'w') as z:
   for key,src in sorted(files.items()):
-   info=ZipInfo(key,(2026,12,26,0,0,0))
+   info=ZipInfo(key,(2026,12,27,0,0,0))
    info.create_system=0;info.external_attr=32
    # Some Info-ZIP readers treat DOS-hosted names as OEM even when the
    # language encoding bit is set. Mirror UTF-8 in the Unicode Path field.
@@ -31,7 +31,7 @@ assert len(layers)==19 and all(p.read_bytes() in raw for p in layers)
 assert b'SurfaceCheck' not in raw and b'PocketBatch' in raw and b'PocketArt' in raw
 pack('Windows-x64.zip',{'SuiFu.exe':exe,'使用说明.txt':guide})
 source={}
-for pattern in ['.gitignore','.gitattributes','README.md','使用说明.txt','build_sdk.py','docs/*.png','许可/*.txt',
+for pattern in ['.gitignore','.gitattributes','README.md','使用说明.txt','build_sdk.py','docs/*.md','docs/*.png','docs/*.webm','docs/*.webp','docs/*.mp4','许可/*.txt',
     'source/*.cs','source/app.manifest','design/*.py','design/*.md','shortcut/art/*.png','shortcut/*.cs','shortcut/*.xaml','shortcut/*.py','shortcut/*.ico','shortcut/*.bin','shortcut/*.svg','shortcut/app.manifest',
     'demo/*.py','demo/*.css','demo/*.js','demo/*.html','web/*.js','web/*.json','web/base.html','web/line-demo.html','web/build.py','web/media/*',
     'tests/*.py','tests/*.cs','tests/*.csproj','tests/订单记录.png','build/guide.txt','build/logo.ico','build/*.csproj',

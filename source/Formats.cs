@@ -32,12 +32,12 @@ namespace SuiFu {
             string header=Encoding.ASCII.GetString(data,0,Math.Min(1024,data.Length));
             if(Prefix(data,0x4d,0x5a)||Prefix(data,0x7f,0x45,0x4c,0x46))return false;
             switch(ext) {
-                case "png":return data.Length>=12&&Prefix(data,137,80,78,71,13,10,26,10);
+                case "png":return ContentChecks.Png(data);
                 case "jpg":case "jpeg":return data.Length>=12&&Prefix(data,255,216,255);
                 case "webp":return header.StartsWith("RIFF")&&header.Length>=12&&header.Substring(8,4)=="WEBP";
                 case "bmp":return header.StartsWith("BM")&&data.Length>=26;
                 case "gif":return header.StartsWith("GIF89a")||header.StartsWith("GIF87a");
-                case "pdf":return header.Contains("%PDF-");
+                case "pdf":return ContentChecks.Pdf(data);
                 case "docx":case "xlsx":case "pptx":case "odt":case "ods":case "odp":case "zip":case "3mf":
                     return Prefix(data,80,75,3,4)||Prefix(data,80,75,5,6);
                 case "7z":return Prefix(data,55,122,188,175,39,28);

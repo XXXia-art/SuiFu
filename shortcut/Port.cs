@@ -18,19 +18,16 @@ namespace SuiFu {
         public bool IsCurrent(PocketBatch batch){
             return !quitting&&!running&&batch!=null&&ReferenceEquals(batch,Last);
         }
-        public async Task<bool> CopyAgain(PocketBatch batch){
+        public async Task<bool> CopyAgain(PocketBatch batch,string[] originals=null,uint? beforePicker=null){
             if(copying||!IsCurrent(batch))return false;
             copying=true;
             try{
-                uint seq=Win.GetClipboardSequenceNumber();
-                using(var lease=await Task.Run(()=>batch.Verify())){
-                    if(lease==null)return false;
-                    // WinForms and WPF share this UI thread. An embedding host
-                    // may not have installed a SynchronizationContext.
-                    Func<bool> publish=()=>IsCurrent(batch)&&Win.GetClipboardSequenceNumber()==seq&&
-                        FileClipboard.Publish(Handle,batch.Paths(),seq);
-                    return InvokeRequired?(bool)Invoke(publish):publish();
-                }
+                uint seq=beforePicker??Win.GetClipboardSequenceNumber();
+                return await Task.Run(()=>batch.Republish(originals,paths=>{
+                    Func<bool> post=()=>IsCurrent(batch)&&Win.GetClipboardSequenceNumber()==seq&&
+                        FileClipboard.Publish(Handle,paths,seq);
+                    return InvokeRequired?(bool)Invoke(post):post();
+                }));
             }catch(Exception){return false;}
             finally{copying=false;}
         }
@@ -121,6 +118,10 @@ namespace SuiFu {
             return Rectangle.FromLTRB(rect.left,rect.top,rect.right,rect.bottom);
         }
         static string ShortReason(string reason){
+            if(reason.Contains("PDF"))return reason.Contains("内容不同")?
+                "两份 PDF 不一致，请核对后重试":"PDF 未取到或不完整，请重新下载";
+            if(reason.Contains("缩略图"))return "只找到缩略图，请查看原图后重试";
+            if(reason.Contains("图片"))return "图片不完整或不一致，请重新下载";
             if(reason.Contains("剪贴板"))return "剪贴板已变化，未整批复制";
             if(reason.Contains("卡片"))return "横线经过附件，请在消息间重新选择";
             if(reason.Contains("窗口")||reason.Contains("变化")||reason.Contains("画面"))return "画面有变，未整批复制";
@@ -147,7 +148,7 @@ namespace SuiFu {
             throw new InvalidOperationException("请把鼠标移入微信消息区后重试");
         }
         async void SelectChat(bool button){
-            if(quitting||running||!registered)return;
+            if(quitting||running||copying||!registered)return;
             running=true;cancelled=false;receipt=null;caution=false;Last=null;
             try{
                 ClearCue();ListenEscape(true);
@@ -188,17 +189,29 @@ namespace SuiFu {
                     return saved;
                 });
                 if(cancelled)return;
-                if(!job.Complete&&!job.ScreenshotOnly){
-                    ShowResult(ShortReason(job.Reason)+" · 已暂存",true);
-                    return;
-                }
-                if(Win.GetForegroundWindow()!=hwnd||rect!=BoundsFor(hwnd)||!WeChatMenu.IsWeChat(hwnd)){
+                Func<bool> sameChat=()=>!cancelled&&!quitting&&Win.GetForegroundWindow()==hwnd&&
+                    rect==BoundsFor(hwnd)&&WeChatMenu.IsWeChat(hwnd);
+                if(!sameChat()||Win.GetClipboardSequenceNumber()!=job.Expected){
                     ShowResult("窗口或剪贴板已变 · 未复制",true);return;
                 }
-                if(!job.CopyVerified(paths,Win.GetClipboardSequenceNumber,(files,expected)=>FileClipboard.Publish(Handle,files,expected))){
-                    ShowResult("剪贴板正忙或已更新 · 材料已暂存",true);return;
+                if(!job.Complete&&!job.ScreenshotOnly){
+                    FileClipboard.DiscardTransfer(Handle,Win.Pid(hwnd),seq,job.Expected);
+                    if(!job.NeedsReference){
+                        ShowResult(ShortReason(job.Reason)+" · 已暂存",true);
+                        return;
+                    }
+                    Last=batch;
+                    ShowResult("点金属扣选择原 PDF 核对，尚未复制",true);
+                    return;
                 }
-                Last=batch; // Only after successful, verified CF_HDROP publication.
+                bool copied=await Task.Run(()=>job.CopyVerified(paths,Win.GetClipboardSequenceNumber,(files,expected)=>{
+                    Func<bool> post=()=>sameChat()&&FileClipboard.Publish(Handle,files,expected);
+                    return InvokeRequired?(bool)Invoke(post):post();
+                }));
+                if(!copied){
+                    ShowResult("窗口、文件或剪贴板已变化 · 未复制",true);return;
+                }
+                Last=batch;
                 if(job.ScreenshotOnly){
                     ShowResult("仅复制长图 · 微信未提供可核对的附件信息",true);
                 }else ShowResult(job.Files.Count==1?"已复制长图":"已复制长图和 "+(job.Files.Count-1)+" 份附件",false);

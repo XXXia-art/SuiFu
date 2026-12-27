@@ -106,6 +106,7 @@ namespace SuiFu {
         }
     }
     internal sealed class AttachmentRow {
+        public const string Compared="复制与另存为一致";
         public string name;
         public bool image,video,voice;
         public Rectangle bounds;

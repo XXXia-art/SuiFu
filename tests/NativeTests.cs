@@ -95,6 +95,11 @@ static class NativeTests {
         Must(pouch!=null&&pouch.Count==fileSet.Length,"bad pocket count");
         Must(pouch.Visible(0).Select(pouch.Name).SequenceEqual(fileSet.Select(Path.GetFileName)),"incorrect order in pocket");
         using(var lease=pouch.Verify())Must(lease!=null,"file validation failed");
+        var original=File.ReadAllBytes(fileSet.Last());
+        var changed=(byte[])original.Clone();changed[changed.Length/2]^=1;
+        File.WriteAllBytes(fileSet.Last(),changed);
+        Must(!d.CopyVerified(fileSet,()=>Win.seq,Drop)&&calls==0,"same-size substitution before first copy");
+        File.WriteAllBytes(fileSet.Last(),original);
         Must(d.CopyVerified(fileSet,()=>Win.seq,Drop)&&calls==1,"could not deliver batch");
         Must(!d.CopyVerified(fileSet,()=>Win.seq,Drop)&&calls==1,"duplicate publication");
     }
@@ -106,10 +111,47 @@ static class NativeTests {
         Must(PocketBatch.Prepare(d,paths)==null,"offered copy for review folder");
         Must(!d.CopyVerified(paths,()=>Win.seq,(p,s)=>throw new Exception("published a partial result")),message);
     }
+    static void CheckReferences(){
+        Reject(Choose(482,1176,"pdf-conflict"),"different PDF versions");
+        var trusted=Path.GetFullPath("web/media/验收要求.pdf");
+        var wrong=File.ReadAllBytes("web/media/其他项目.pdf");
+        var conflict=Path.GetFullPath(Path.Combine(temp+"-independent","验收要求.pdf"));
+        Directory.CreateDirectory(Path.GetDirectoryName(conflict));
+        var padding=Enumerable.Repeat((byte)32,File.ReadAllBytes(trusted).Length-wrong.Length);
+        File.WriteAllBytes(conflict,wrong.Concat(padding).ToArray());
+        Must(Formats.Valid("验收要求.pdf",File.ReadAllBytes(conflict)),"invalid negative fixture");
+        foreach(string variant in new[]{"copy-only","save-only"}){
+            var capture=Choose(482,1176,variant);
+            var d=Delivery.Prepare(capture);
+            Must(!d.Complete&&d.NeedsReference&&d.ReferenceSlots().SequenceEqual(new[]{2}),variant+" reference slot");
+            var paths=d.Save(temp);
+            Must(paths.Length==3&&paths.All(x=>x.Contains("Review")),"pending batch not in Review");
+            Must(!d.CopyVerified(paths,()=>Win.seq,(p,s)=>true),"auto-published a single-source PDF");
+            var batch=PocketBatch.Prepare(d,paths);
+            Must(batch!=null&&batch.NeedsReference,"no pending state");
+            int sent=0;
+            bool Post(string[] output){
+                Must(output.SequenceEqual(paths),"wrong order or reference file included in output");
+                sent++;return true;
+            }
+            foreach(var picks in new[]{null,Array.Empty<string>(),new[]{Path.GetFullPath(paths[2])},
+                 new[]{conflict},new[]{trusted,trusted},new[]{"relative.pdf"}}){
+                Must(!batch.Republish(picks,Post)&&sent==0&&batch.NeedsReference,"accepted bad reference");
+            }
+            Must(!batch.Republish(new[]{trusted},_=>false)&&batch.NeedsReference,"failed copy cleared review");
+            Must(batch.Republish(new[]{trusted},Post)&&sent==1&&!batch.NeedsReference,"correct reference rejected");
+            Must(batch.Republish(null,Post)&&sent==2,"confirmed re-copy required another reference");
+            capture.Warning=true;
+            Reject(capture,"warning allowed another path to clipboard");
+        }
+        Console.WriteLine("PASS PDF conflict, single-source copies, cancelled, self, equal-length and matched references.");
+    }
     public static void Run(){
         temp=Path.Combine("build","quiet-checks",Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         PocketTests.Run();
+        CheckReferences();
+        StorageTests.Run((variant)=>Choose(482,1176,variant),temp);
         var down=Choose(482,1176);
         var job=Delivery.Prepare(down);
         Must(job.Complete&&down.CheckedAll,"normal acquisition "+down.Notice);
