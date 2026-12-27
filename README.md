@@ -6,6 +6,21 @@
 
 <p align="center"><strong>嘿，chatgpt，chatgpt，帮我和客户对接一下</strong></p>
 
+<p align="center">
+  <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.mp4">
+    <picture>
+      <source media="(prefers-reduced-motion: reduce)" srcset="docs/pocket-still.png">
+      <img src="docs/pocket-motion.webp" width="800" alt="随附 0.9 的蓝色文件袋从 1 项展开到 3 项、5 项，依次装入聊天长图、PDF、表格、图片和文档，最后合盖显示「已复制」">
+    </picture>
+  </a>
+</p>
+
+<p align="center">
+  <strong>0.9 伸缩文件袋预览</strong>　·　<a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.mp4">高清 MP4（13.8 秒）</a>
+</p>
+
+## 当前下载版本 0.7.1
+
 **在微信里点两处，在 AI 对话框里粘贴一次。** 随附 0.7.1 是一个约 210 KB 的 Windows 快捷键工具。没有主窗口、任务栏按钮、常驻的工具条或托盘菜单。
 
 **[下载随附 0.7.1 · Windows 10 / 11 x64 修复版（约 154 KiB）](https://github.com/XXXia-art/SuiFu/raw/28adf7d5c55d7ddbf5e12716fdb00e67420ec62d/v0.7.1/SuiFu-0.7.1-Windows-x64.zip)**
