@@ -1,6 +1,14 @@
 # 随附下载
 
-[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.7.1 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.7.1) · [使用说明](https://github.com/XXXia-art/SuiFu/blob/v0.7.1/build/guide.txt)
+[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.9.1 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.9.1) · [使用指南](https://github.com/XXXia-art/SuiFu/blob/v0.9.1/docs/guide.md)
+
+## v0.9.1 · 文件袋与附件核对
+
+**[下载 SuiFu-0.9.1-Windows-x64.zip（约 4.1 MiB）](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.9.1/SuiFu-0.9.1-Windows-x64.zip)**　·　[SHA-256](v0.9.1/SHA256SUMS.txt)
+
+退出旧版，全部解压后运行 **SuiFu.exe**。在 Windows 微信里按 **Ctrl + Alt + L**，点选聊天起止位置。看到「共 N 项」或「已复制」后，在 AI 对话框按 **Ctrl + V**。
+
+若显示「核对 PDF」，点金属扣，选择你确认过的原件。比对一致后才会复制。试用版未签名，适用于 Windows 10 / 11 x64 与 .NET Framework 4.8。已完成模拟测试，尚待真实微信验证。
 
 ## v0.7.1 · 微信消息区兼容修复版
 
