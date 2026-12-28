@@ -1,6 +1,16 @@
 # 随附下载
 
-[项目首页](https://github.com/XXXia-art/SuiFu) · [v0.9.1 发布说明](https://github.com/XXXia-art/SuiFu/releases/tag/v0.9.1) · [使用指南](https://github.com/XXXia-art/SuiFu/blob/v0.9.1/docs/guide.md)
+[项目首页](https://github.com/XXXia-art/SuiFu) · [使用指南](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.1/docs/guide.md) · [真实微信测试记录](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.1/docs/testing.md)
+
+## v0.9.2.1 · 微信原图和 PDF 一起复制
+
+**[下载 SuiFu-0.9.2.1-Windows-x64.zip（约 4.1 MiB）](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.9.2.1/SuiFu-0.9.2.1-Windows-x64.zip)**　·　[SHA-256](v0.9.2.1/SHA256SUMS.txt)
+
+先退出旧版，将压缩包完整解压到新文件夹，运行 **SuiFu.exe**。适用于 Windows 10 / 11 x64，需要 .NET Framework 4.8。便携版未签名。
+
+在微信里按 **Ctrl + Alt + L**，用鼠标点选第一条消息上方和最后一条消息下方的空隙。选段里有一张图片和一份 PDF 时，等文件袋显示「共 3 项」，再到 Codex 输入框按一次 **Ctrl + V**。粘贴后请核对长图、原图和 PDF。
+
+本版改进了鼠标选线的稳定性。微信没有提供可读的消息控件时，随附会用 Windows 本机文字识别核对卡片和菜单。若提示「核对 PDF」，请按提示选择原件。
 
 ## v0.9.1 · 文件袋与附件核对
 
