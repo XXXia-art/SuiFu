@@ -30,11 +30,16 @@
  <button id="head" aria-expanded="false" aria-controls="preferences" aria-label="展开随附设置"></button>
  <div id="slots"></div>
  <div id="preferences" hidden>
-   <div class="top"><strong>随附</strong><span id="state">已启用</span>
+   <div class="top"><strong>随附</strong>
     <button role="switch" aria-label="启用截取快捷键" aria-checked="true" id="power"></button>
    </div>
-   <div class="row"><span>截取快捷键</span><button id="edit" aria-label="录入新的截取快捷键"></button></div>
-   <div class="bottom"><p id="tip" role="status">有附件时自动一起复制</p><button id="defaults">恢复默认</button></div>
+   <div class="row">
+    <span>截取快捷键</span><button id="edit" aria-label="录入新的截取快捷键"></button>
+    <button id="defaults" hidden title="恢复默认快捷键" aria-label="恢复默认快捷键">
+     <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3.5 6A6.75 6.75 0 1 1 2.9 12M3.5 1.7V6.4H8.2"/></svg>
+    </button>
+   </div>
+   <p id="tip" role="status" hidden></p>
  </div>
  <div id="toolTabs" hidden>
     <button id="minimize"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 10V14H14V10M8 2V10M5 7L8 10L11 7"/></svg>收起到托盘</button>

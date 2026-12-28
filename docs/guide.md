@@ -1,6 +1,6 @@
-# 随附 0.9.2.1 使用指南
+# 随附 0.9.2.2 使用指南
 
-[Windows 0.9.2.1 下载](https://github.com/XXXia-art/SuiFu/raw/1a0a81bdd7aefce7fe7d835663efd8c91ede5bb0/v0.9.2.1/SuiFu-0.9.2.1-Windows-x64.zip) · [SHA-256 校验值](https://github.com/XXXia-art/SuiFu/blob/1a0a81bdd7aefce7fe7d835663efd8c91ede5bb0/v0.9.2.1/SHA256SUMS.txt) · [从源码构建与验证](testing.md)
+[Windows 0.9.2.2 下载](https://github.com/XXXia-art/SuiFu/raw/c795f5c3a2b98efa62a0db23cea0db802908b35f/v0.9.2.2/SuiFu-0.9.2.2-Windows-x64.zip) · [SHA-256 校验值](https://github.com/XXXia-art/SuiFu/blob/c795f5c3a2b98efa62a0db23cea0db802908b35f/v0.9.2.2/SHA256SUMS.txt) · [从源码构建与验证](testing.md)
 
 适用于 Windows 10 / 11 x64 和 .NET Framework 4.8。试用版未签名，免安装。先退出旧版。0.7 和 0.7.1 可再运行一次旧程序退出，有托盘图标的版本可右键选「退出随附」。将新版 ZIP 全部解压，双击 **SuiFu.exe**。
 
@@ -32,7 +32,9 @@
 
 ## 文件袋设置
 
-点空袋皮面或右键文件袋，可暂停、启用或修改快捷键。按新组合即可保存，按 **Esc** 放弃录入。也能点空袋的加号开始选段。拖动皮面可移动文件袋，收起后左击托盘图标即可显示。
+点空袋皮面或右键文件袋，打开设置。右上角的开关控制快捷键。点按键后按新组合即可保存，按 **Esc** 放弃录入。改过快捷键后，点右侧的回转箭头可恢复 **Ctrl + Alt + L**。
+
+点空袋的加号可开始选段。拖动皮面可移动文件袋，收起后左击托盘图标即可显示。
 
 每页显示长图和最多四份附件，用滚轮或箭头翻页。文件名在鼠标悬停时显示。点金属扣会重新核对本批文件并再次复制。右键托盘图标选「查看上次复制」可以查看上一批。
 

@@ -41,30 +41,37 @@ kbd{font:600 11.5px/1 "Segoe UI",var(--sans);font-variant-numeric:tabular-nums;d
 #island.small #head{height:69px}
 #island.small #stud{right:6px;bottom:4px}
 #status{position:absolute;overflow:hidden;height:1px;width:1px;clip-path:inset(50%);white-space:nowrap;pointer-events:none}
-#preferences{position:absolute;top:9px;left:33px;width:278px;height:125px;font-size:13px}
+#preferences,#toolTabs{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI Variable Text","Segoe UI","PingFang SC","Microsoft YaHei UI","Noto Sans CJK SC",sans-serif}
+#preferences{display:grid;grid-template-rows:1fr 1fr auto;position:absolute;bottom:60px;right:35px;width:274px;height:106px;font-size:14px;color:#1d1d1f}
 #tray{position:fixed;z-index:8;top:18px;left:50%;transform:translateX(-50%);padding:11px 22px;font-size:13px;color:white;border-radius:22px;background:#143476;box-shadow:0 4px 12px #081d4234}
-.top,.row,.bottom,#edit,#toolTabs,#toolTabs button,#pager{display:flex;align-items:center}
-.top{justify-content:space-between;height:38px;border-bottom:1px solid #0c284c28;padding-bottom:7px}
-.top strong{font-size:17px;font-weight:680}
-#power{width:44px;min-width:44px;height:30px;padding:4px;display:grid;position:relative;align-items:center;border-radius:20px}
-#power:before,#power:after{content:"";border-radius:20px;transition:background .18s,transform .21s var(--ease)}
-#power:before{height:22px;background:#a7abb0}
-#power:after{position:absolute;top:6px;left:6px;box-shadow:0 1px 4px #0004;width:18px;height:18px;background:white}
-#power[aria-checked=true]:before{background:#2eb461}#power[aria-checked=true]:after{transform:translateX(14px)}
-#power:hover:before{filter:brightness(1.05)}
-#state{color:#1a7344;font-size:12px;margin-left:auto;margin-right:6px}
-#island.paused #state{color:#666979}
-.row{height:47px;justify-content:space-between;font-weight:560}
-#edit{gap:3px;padding:4px;height:34px;margin-left:auto;border-radius:8px}
-#edit:hover,#defaults:hover{background:#2e61bd14}
-#edit kbd{background:#fffefb;color:#1d3358;border:1px solid #c3c1ba;border-bottom-width:2px;font-size:12px;min-width:23px;height:24px;white-space:nowrap}
-#tip{font-size:12px;color:#535b69;margin:0;line-height:17px;max-width:210px}
-#tip.alert{color:#953c06}
-#edit.listening{background:#dfedff;color:#164eb2;border:1px solid #3669ca;padding:3px 10px;font-size:12px}
-#defaults{margin-left:auto;color:#174eab;padding:4px 6px;font-size:12px;border-radius:6px}
+.top,.row,#edit,#toolTabs,#toolTabs button,#pager{display:flex;align-items:center}
+.top{justify-content:space-between;box-shadow:inset 0 -1px #3c3c4326}
+.top strong{font-size:17px;font-weight:600;letter-spacing:-.02em}
+#power{width:50px;height:36px;margin-right:-5px;display:grid;place-items:center;position:relative;border-radius:18px}
+#power:before,#power:after{content:"";border-radius:20px;transition:background .16s,transform .23s cubic-bezier(.22,.8,.24,1),scale .12s var(--ease)}
+#power:before{width:40px;height:24px;background:#cacad0}
+#power:after{position:absolute;top:8px;left:7px;width:20px;height:20px;box-shadow:0 1px 3px #0003,inset 0 0 0 .5px #0001;background:white;transform-origin:left}
+#power[aria-checked=true]:before{background:#32c75a}
+#power[aria-checked=true]:after{transform:translateX(16px);transform-origin:right}
+#power:active:after{scale:1.15 1;transition-duration:.09s}
+.row{margin-right:-6px;white-space:nowrap}
+#edit{gap:4px;padding:4px 6px;height:36px;margin-left:auto;border-radius:10px}
+#edit:hover,#defaults:hover{background:#007aff0d}
+#edit:active,#defaults:active{background:#007aff20;transform:scale(.97)}
+#edit kbd{font-family:inherit;font-weight:500;background:#fff;color:#27272b;border:1px solid #d8d9df;box-shadow:0 1px 2px #1e24341a;font-size:12.5px;min-width:27px;height:26px;padding:0 7px;border-radius:7px}
+#edit:has(kbd:nth-child(4)) kbd{min-width:24px;padding:0 4px}
+#tip{font-size:12px;color:#b3261e;margin:0 0 8px;line-height:17px}
+#edit.listening{background:#e7f2ff;color:#005bc4;border:1px solid #3c8ae9;padding:0 8px;height:26px;font-size:12.5px;margin-right:6px;border-radius:7px}
+#defaults{color:#0066d6;border-radius:10px;width:32px;height:34px;display:grid;place-items:center}
+#defaults svg{width:20px;height:20px;stroke:currentColor;stroke-width:1.55;fill:none;stroke-linejoin:round;stroke-linecap:round}
 #toolTabs,#pager{position:absolute;height:32px;bottom:14px;left:19px;color:#fffaf1;text-shadow:0 1px 2px #021332;font-size:13px;gap:5px}
 #toolTabs button,#pager button{height:31px;justify-content:center;padding:0 9px;text-shadow:inherit;font-weight:570;gap:6px;border-radius:7px}
+#toolTabs{right:118px;left:auto;width:201px;white-space:nowrap;font-size:13.5px;color:#fff;text-shadow:0 1px 1.5px #061339b8}
+#toolTabs button{font-weight:400;flex-shrink:0}
+#toolTabs i{flex-shrink:0}
 #toolTabs i{height:14px;width:1px;background:#d1e0ff58}
+#island.retracting #preferences[hidden]{display:grid!important;pointer-events:none}
+#island.retracting #toolTabs[hidden]{display:flex!important;pointer-events:none}
 #pager{left:auto;right:62px;font-size:12px;gap:0}
 #pager button{width:31px;padding:0}
 #pager span{min-width:36px;text-align:center}

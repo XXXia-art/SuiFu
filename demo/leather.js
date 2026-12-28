@@ -16,7 +16,7 @@ function dimensions(mode,items=[],page=0,on=true){
  const load=mode==='loaded',small=mode==='idle'||mode==='sealed'
  const ids=load?[0,...items.map((_,i)=>i).slice(1+4*page,5+4*page)]:[]
  const n=ids.length,w=small?178:load?[0,164,244,324,420,532][n]:344,body=small?69:84
- const above=load?43:mode==='settings'?115:mode==='alert'?73:0
+ const above=load?43:mode==='settings'?82:mode==='alert'?73:0
  const h=body+above,step=n===5?97:n===4?94:93
  const slots=ids.map((id,i)=>({kind:swatch(items[id],id),id,rise:id===0?43:31,
    name:items[id],left:(w-76-step*(n-1))/2+step*i}))
@@ -28,7 +28,14 @@ function dimensions(mode,items=[],page=0,on=true){
 const studioEase=t=>1-(1-Math.min(1,Math.max(0,t)))**3
 const mixSize=(a,b,t)=>a+(b-a)*t
 const shapeEase=(layout,t)=>studioEase(layout.mode==='sealed'?(t-.35)/.65:t*1.6)
-function paintPocket(canvas,layout,prior=layout,t=1,ratio=2,pressed=1){
+function sheetGeometry(level,origin,opening){
+ const expansion=studioEase(level)
+ const distance=opening?1-origin.expansion:origin.expansion
+ const rest=distance<1e-9?0:(opening?1-expansion:expansion)/distance
+ const w=mixSize(opening?344:178,origin.w,rest),body=mixSize(opening?84:69,origin.body,rest)
+ return {level,expansion,w:Math.min(532,Math.max(164,w)),body:Math.min(84,Math.max(69,body)),lift:111*level*level}
+}
+function paintPocket(canvas,layout,prior=layout,t=1,ratio=2,pressed=1,panel=null){
  const g=canvas.getContext('2d'),pix=Math.max(1,Math.min(4,ratio))
  if(canvas.width!==Math.round(590*pix)){
    canvas.width=Math.round(590*pix);canvas.height=Math.round(264*pix)
@@ -36,7 +43,7 @@ function paintPocket(canvas,layout,prior=layout,t=1,ratio=2,pressed=1){
  g.setTransform(canvas.width/590,0,0,canvas.height/264,0,0)
  g.clearRect(0,0,590,264);g.imageSmoothingEnabled=true;g.imageSmoothingQuality='high'
  const R=560,B=232,e=shapeEase(layout,t)
- const w=mixSize(prior.w,layout.w,e),h=mixSize(prior.body,layout.body,e)
+ const w=panel?.w??mixSize(prior.w,layout.w,e),h=panel?.body??mixSize(prior.body,layout.body,e)
  const x=R-w,y=B-h
  function shadow(color,blur,depth,callback){
     g.save();g.shadowColor=color;g.shadowBlur=blur*pix;g.shadowOffsetY=depth*pix;callback();g.restore()
@@ -69,11 +76,13 @@ function paintPocket(canvas,layout,prior=layout,t=1,ratio=2,pressed=1){
  if(lid<1){
     layer('back')
     g.save();g.beginPath();g.rect(x+6,0,w-12,y+h*.63);g.clip()
-    if(layout.mode==='settings'||layout.mode==='alert'){
-       const py=y-layout.above+(1-studioEase(t*1.28))*(layout.above+28)
-       const paper=g.createLinearGradient(0,py,0,py+layout.above+49)
-       paper.addColorStop(0,'#fffefc');paper.addColorStop(1,'#f2ede6')
-       const page=()=>rounded(R-327,py,310,layout.above+49,14,paper)
+    if(panel?.level>0||layout.mode==='settings'||layout.mode==='alert'){
+       const settings=layout.mode!=='alert'
+       const py=panel?y+29-panel.lift:y-layout.above+(1-studioEase(t*1.28))*(layout.above+28)
+       const ph=settings?131:layout.above+49
+       const paper=g.createLinearGradient(0,py,0,py+ph)
+       paper.addColorStop(0,settings?'#fff':'#fffefc');paper.addColorStop(1,settings?'#f3f4f8':'#f2ede6')
+       const page=()=>rounded(x+17,py,w-34,ph,settings?17:14,paper)
        shadow('#351d0b38',15,4,page);shadow('#33190a41',3,1,page)
        g.strokeStyle='#fff';g.lineWidth=1.1;g.stroke()
     }else{
@@ -93,19 +102,22 @@ function paintPocket(canvas,layout,prior=layout,t=1,ratio=2,pressed=1){
  }
  if(lid>0){g.save();g.globalAlpha=lid;g.drawImage(leather.closed,x,y,w,h);g.restore()}
  const wasSmall=prior.small?1:0,nowSmall=layout.small?1:0
- const small=mixSize(wasSmall,nowSmall,e),cx=R-33+small*6,cy=B-30+small*5.5
+ const small=panel?1-panel.expansion:mixSize(wasSmall,nowSmall,e),cx=R-33+small*6,cy=B-30+small*5.5
  const diameter=(36-small*8)*pressed
  function metal(key,opacity){
    g.save();g.globalAlpha=opacity
    const coin=()=>g.drawImage(leather[key],cx-diameter/2,cy-diameter/2,diameter,diameter)
    shadow('#03051fad',6,3.1,coin);shadow('#0b072965',2,1.4,coin);g.restore()
  }
- if(prior.stud!==layout.stud){
+ if(panel){
+   g.save();g.translate(cx,cy);g.rotate(Math.PI*panel.level/4);g.translate(-cx,-cy)
+   metal('plus',1);g.restore()
+ }else if(prior.stud!==layout.stud){
    const amount=studioEase(layout.mode==='sealed'?(t-.59)/.36:t*2.4)
    if(amount<1)metal(prior.stud,1-amount)
    if(amount>0)metal(layout.stud,amount)
  }else metal(layout.stud,1)
- if(layout.caption){
+ if(layout.caption&&(!panel||panel.level<.08)){
     const narrow=layout.pages>1&&layout.w<300,size=layout.small?14:narrow?15:17
     g.save();g.globalAlpha=studioEase((t-(layout.mode==='sealed'?.55:.27))/.35)
     g.font='600 '+size+'px "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif'

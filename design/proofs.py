@@ -34,5 +34,5 @@ with sync_playwright() as pw:
         ('items-1-1','仅长图',212,372,1.92),('items-3-1','两个附件',490,657,1.96),('items-5-1','四个附件',781,955,2.02)]))
     draw(page,'details',board('纸卡与翻页',[
         ('items-11-2','第二页',211,369,1.9),('items-31-8','最后一页',480,649,1.9),('warning','提示',781,949,1.65)]))
-    draw(page,'native-settings',head+layer('settings',1164,739,2.3))
+    draw(page,'native-settings',head+layer('settings',1164,700,2.3))
     browser.close()

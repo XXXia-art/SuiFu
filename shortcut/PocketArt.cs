@@ -13,11 +13,12 @@ namespace SuiFu {
     // pocket width, paper positions and independent layers animate here.
     // No persistent render tick, file I/O or real-time 3D renderer.
     internal sealed class PocketArt:FrameworkElement {
-        internal const double R=560,B=232;
+        internal const double R=560,B=232,SettingsRise=82;
         const double Full=532,Pitch=(532-48+Math.PI*16.4+62.4)/72.0;
         const double Side=56;
         static readonly Dictionary<string,BitmapSource> sprites=new Dictionary<string,BitmapSource>();
         static readonly Brush paper=Gradient(0xfffffefc,0xfff2ede6);
+        static readonly Brush stationery=Gradient(0xffffffff,0xfff3f4f8);
         static readonly Brush crease=Gradient(0x00041634,0x3207132e);
         static readonly Pen rim=new Pen(Solid(0xdbffffff),1.2);
         static readonly Brush[] shadows=Mist();
@@ -48,39 +49,72 @@ namespace SuiFu {
         internal PocketState State{get;private set;}
         internal double BodyWidth{get;private set;}=178;
         internal double BodyHeight{get;private set;}=69;
-        internal double Above {get{return State==PocketState.Settings?115:State==PocketState.Warning?73:State==PocketState.Loaded?43:0;}}
+        internal double Above {get{return State==PocketState.Settings?SettingsRise:State==PocketState.Warning?73:State==PocketState.Loaded?43:0;}}
         internal static double Rise(int index){return index==0?43:31;}
         internal double X{get{return R-BodyWidth;}}
         internal double Y{get{return B-BodyHeight;}}
         readonly Stopwatch clock=new Stopwatch();
+        readonly Spring sheet;
+        internal event Action SheetChanged;
+        internal double SheetLevel{get{return sheet.Value;}}
+        internal double SheetTop{get{return B-h+29-(SettingsRise+29)*sheet.Value*sheet.Value;}}
+        internal double SheetLeft{get{return R-w+17;}}
+        internal double Lip{get{return B-h+29;}}
+        internal double Expansion{get{return Ease(sheet.Value);}}
         PocketBatch batch,oldBatch;
         PocketState prior;
         int[] slots=new int[0],previous=new int[0];
-        double startWidth,startHeight,w=178,h=69,progress=1;
+        double startWidth,startHeight,startExpansion,w=178,h=69,progress=1;
         bool moving;
         public PocketArt(){
+            sheet=new Spring(.24,MoveSheet);
             Width=R+30;Height=B+32;
             IsHitTestVisible=false;
             RenderOptions.SetBitmapScalingMode(this,BitmapScalingMode.HighQuality);
             Unloaded+=(s,e)=>Stop();
         }
-        public void Stop(){
+        void StopClock(){
             if(moving)CompositionTarget.Rendering-=Tick;
             moving=false;clock.Stop();progress=1;
             oldBatch=null;w=BodyWidth;h=BodyHeight;
         }
+        public void Stop(){StopClock();sheet.Snap();}
+        void MoveSheet(double level){
+            // Widen first, then reveal the paper through the opening. The
+            // same path in reverse keeps the text behind the leather lip.
+            if(State==PocketState.Settings||State==PocketState.Idle){
+                // The settings shortcut is also available on a full bag.
+                // Interpolate the remaining distance from its actual size.
+                double expanded=Ease(level);
+                bool opening=State==PocketState.Settings;
+                double distance=opening?1-startExpansion:startExpansion;
+                double rest=distance<1e-9?0:(opening?1-expanded:expanded)/distance;
+                w=Math.Max(164,Math.Min(Full,BodyWidth+(startWidth-BodyWidth)*rest));
+                h=Math.Max(69,Math.Min(84,BodyHeight+(startHeight-BodyHeight)*rest));
+            }
+            SheetChanged?.Invoke();
+            InvalidateVisual();
+        }
         public void Show(PocketState target,PocketBatch current,int page,bool animate){
-            startWidth=w;startHeight=h;Stop();
+            startWidth=w;startHeight=h;StopClock();
             prior=State;oldBatch=batch;previous=slots;
             State=target;batch=target==PocketState.Loaded?current:null;
             slots=batch==null?new int[0]:batch.Visible(page);
             bool small=target==PocketState.Idle||target==PocketState.Sealed;
             BodyWidth=small?178:batch!=null?PocketBatch.Width(slots.Length):344;
             BodyHeight=small?69:84;
+            if(target==PocketState.Settings||target==PocketState.Idle&&prior==PocketState.Settings){
+                startExpansion=Expansion;
+                oldBatch=null;
+                sheet.To(target==PocketState.Settings?1:0,animate);
+                MoveSheet(sheet.Value);
+                return;
+            }
+            if(sheet.Value!=0||prior==PocketState.Settings)sheet.To(0,false);
             if(animate&&Motion&&(prior!=target||batch!=null)){
                 moving=true;progress=0;w=startWidth;h=startHeight;
                 clock.Restart();CompositionTarget.Rendering+=Tick;
-            }else Stop();
+            }else StopClock();
             InvalidateVisual();
         }
         static double Clamp(double t){return t<=0?0:t>=1?1:t;}
@@ -89,7 +123,7 @@ namespace SuiFu {
             progress=Clamp(clock.Elapsed.TotalMilliseconds/(State==PocketState.Loaded?460:330));
             double grow=Ease(State==PocketState.Sealed?(progress-.35)/.65:progress*1.6);
             w=startWidth+(BodyWidth-startWidth)*grow;h=startHeight+(BodyHeight-startHeight)*grow;
-            if(progress>=1)Stop();
+            if(progress>=1)StopClock();
             InvalidateVisual();
         }
         // A layered penumbra avoids applying a live blur to the whole
@@ -142,7 +176,12 @@ namespace SuiFu {
             double left=R-w,top=B-h;
             Layer(dc,"back",left,top,w,h);
             dc.PushClip(new RectangleGeometry(new Rect(left+6,0,w-12,top+h*.63)));
-            if(State==PocketState.Settings||State==PocketState.Warning){
+            if(sheet.Value>0){
+                var rc=new Rect(SheetLeft,SheetTop,w-34,SettingsRise+49);
+                var background=SystemParameters.HighContrast?SystemColors.WindowBrush:stationery;
+                Shade(dc,rc,17,14,4,.17);Shade(dc,rc,17,3,1,.18);
+                dc.DrawRoundedRectangle(background,rim,rc,17,17);
+            }else if(State==PocketState.Warning){
                 double t=Ease(progress*1.28);
                 var rc=new Rect(R-327,top-Above+(1-t)*(Above+28),310,Above+49);
                 Shade(dc,rc,14,16,5,.24);Shade(dc,rc,14,4,1,.25);

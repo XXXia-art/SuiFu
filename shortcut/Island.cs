@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Markup;
@@ -31,11 +32,17 @@ namespace SuiFu {
         readonly PocketArt art=new PocketArt();
         readonly StackPanel editKeys,tools,pager,warning;
         readonly Forms.Timer linger=new Forms.Timer();
-        readonly TextBlock tip,state,live;
+        readonly TextBlock tip,live;
         readonly Canvas label;
         readonly Grid settings;
-        readonly Button edit,head,stud,prev,next;
+        readonly Button edit,reset,head,stud,prev,next;
         readonly ToggleButton power;
+        readonly PowerSwitch enabledSwitch;
+        readonly TranslateTransform paperOffset=new TranslateTransform(),toolOffset=new TranslateTransform();
+        readonly RectangleGeometry paperClip=new RectangleGeometry();
+        readonly RotateTransform studTurn=new RotateTransform();
+        readonly ScaleTransform studSize=new ScaleTransform();
+        readonly TranslateTransform studOffset=new TranslateTransform();
         readonly Canvas cards;
         readonly Image metal;
         HwndSource source;
@@ -50,7 +57,6 @@ namespace SuiFu {
         bool AwaitingPdf{get{return displayed!=null&&displayed.NeedsReference;}}
         bool Announcing{get{return Mode==PocketState.Warning||Mode==PocketState.Loaded||Mode==PocketState.Sealed;}}
         public bool Recording{get;private set;}
-        const string Hint="有附件时自动一起复制";
         static Brush Paint(byte r,byte g,byte b){
             var brush=new SolidColorBrush(Color.FromRgb(r,g,b));brush.Freeze();return brush;
         }
@@ -86,10 +92,23 @@ namespace SuiFu {
             Part<Canvas>("Root").Children.Insert(0,art);
             editKeys=Part<StackPanel>("EditKeys");cards=Part<Canvas>("Cards");
             label=Part<Canvas>("Label");live=Part<TextBlock>("Live");
-            tip=Part<TextBlock>("Tip");state=Part<TextBlock>("State");power=Part<ToggleButton>("Power");
+            tip=Part<TextBlock>("Tip");power=Part<ToggleButton>("Power");enabledSwitch=new PowerSwitch(power);
             head=Part<Button>("Head");edit=Part<Button>("Edit");stud=Part<Button>("Stud");metal=Part<Image>("Metal");
             settings=Part<Grid>("Settings");tools=Part<StackPanel>("Tools");pager=Part<StackPanel>("Pager");
             prev=Part<Button>("Prev");next=Part<Button>("Next");warning=Part<StackPanel>("Warning");
+            reset=Part<Button>("Reset");
+            reset.ToolTip=SlipTip("恢复默认快捷键");
+            settings.RenderTransform=paperOffset;settings.Clip=paperClip;
+            tools.RenderTransform=toolOffset;
+            if(SystemParameters.HighContrast){
+                TextElement.SetForeground(settings,System.Windows.SystemColors.WindowTextBrush);
+                reset.Foreground=System.Windows.SystemColors.HotTrackBrush;
+                tip.Foreground=System.Windows.SystemColors.WindowTextBrush;
+            }
+            var hardware=new TransformGroup();
+            hardware.Children.Add(studTurn);hardware.Children.Add(studSize);hardware.Children.Add(studOffset);
+            stud.RenderTransform=hardware;stud.RenderTransformOrigin=new Point(.5,.5);
+            art.SheetChanged+=PositionSettings;
             edit.ToolTip=SlipTip("按下新的组合键");
             prev.ToolTip=SlipTip("上一页");next.ToolTip=SlipTip("下一页");
             System.Windows.Forms.Integration.ElementHost.EnableModelessKeyboardInterop(window);
@@ -111,11 +130,11 @@ namespace SuiFu {
             head.PreviewMouseLeftButtonUp+=(s,e)=>drag=null;
             head.PreviewMouseMove+=Drag;
             stud.Click+=(s,e)=>PressStud();
-            stud.PreviewMouseLeftButtonDown+=(s,e)=>metal.RenderTransform=new ScaleTransform(.93,.93);
-            stud.PreviewMouseLeftButtonUp+=(s,e)=>metal.RenderTransform=Transform.Identity;
-            stud.LostMouseCapture+=(s,e)=>metal.RenderTransform=Transform.Identity;
-            stud.MouseEnter+=(s,e)=>metal.RenderTransform=new ScaleTransform(1.04,1.04);
-            stud.MouseLeave+=(s,e)=>metal.RenderTransform=Transform.Identity;
+            PressFeedback(stud,metal,.93,1.035);
+            PressFeedback(edit,editKeys,.97);
+            PressFeedback(reset,reset,.92);
+            PressFeedback(Part<Button>("Minimize"),Part<Button>("Minimize"),.97);
+            PressFeedback(Part<Button>("Quit"),Part<Button>("Quit"),.97);
             prev.Click+=(s,e)=>Turn(-1);next.Click+=(s,e)=>Turn(1);
             window.PreviewMouseWheel+=(s,e)=>{
                 if(Mode==PocketState.Loaded&&displayed.Pages>1){
@@ -124,18 +143,11 @@ namespace SuiFu {
             };
             window.PreviewMouseRightButtonUp+=(s,e)=>{if(!Open&&!clicking)ShowSettings();e.Handled=true;};
             edit.Click+=(s,e)=>{if(Recording)Sync(null);else Record();};
-            power.Click+=(s,e)=>{
-                bool old=port.Active;Change(!old,port.Binding);
-                if(old==port.Active||!PocketArt.Motion)return;
-                var knob=power.Template.FindName("Knob",power) as FrameworkElement;
-                if(knob==null)return;
-                var shift=new TranslateTransform(port.Active?-14:14,0);
-                knob.RenderTransform=shift;
-                shift.BeginAnimation(TranslateTransform.XProperty,new DoubleAnimation(0,TimeSpan.FromMilliseconds(145)){
-                    EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut}
-                });
+            power.Click+=(s,e)=>Change(!port.Active,port.Binding);
+            reset.Click+=(s,e)=>{
+                Change(port.Active,Chord.Default);
+                if(!reset.IsVisible)edit.Focus();
             };
-            Part<Button>("Reset").Click+=(s,e)=>Change(port.Active,Chord.Default);
             Part<Button>("Minimize").Click+=(s,e)=>Hide();
             Part<Button>("Quit").Click+=(s,e)=>port.Shutdown();
             window.PreviewKeyDown+=KeyDown;
@@ -163,8 +175,12 @@ namespace SuiFu {
             if(msg==0x84&&!disposed){ // Let the unused reserves and shadows click through.
                 var p=window.PointFromScreen(new Point(unchecked((short)(l.ToInt64()&0xffff)),unchecked((short)(l.ToInt64()>>16))));
                 bool hit=p.X>=art.X&&p.X<PocketArt.R&&p.Y>=art.Y&&p.Y<PocketArt.B;
-                if(!hit&&p.Y<art.Y&&p.Y>=art.Y-art.Above){
-                    if(Open||Mode==PocketState.Warning)hit=p.X>=art.X+17&&p.X<=PocketArt.R-17;
+                if(Open||art.SheetLevel>0){
+                    bool leather=p.X>=art.SheetLeft-17&&p.X<PocketArt.R&&p.Y>=art.Lip-29&&p.Y<PocketArt.B;
+                    bool sheet=p.X>=art.SheetLeft&&p.X<=PocketArt.R-17&&p.Y>=art.SheetTop&&p.Y<art.Lip;
+                    hit=leather||sheet;
+                }else if(!hit&&p.Y<art.Y&&p.Y>=art.Y-art.Above){
+                    if(Mode==PocketState.Warning)hit=p.X>=art.X+17&&p.X<=PocketArt.R-17;
                     if(Mode==PocketState.Loaded){
                         foreach(FrameworkElement item in cards.Children){
                             if(p.X>=Canvas.GetLeft(item)&&p.X<=Canvas.GetLeft(item)+item.Width&&p.Y>=Canvas.GetTop(item)){
@@ -201,12 +217,13 @@ namespace SuiFu {
             var monitor=placed?Forms.Screen.FromPoint(new System.Drawing.Point(right-(int)(30*s),bottom-(int)(34*s))):Forms.Screen.FromPoint(Forms.Cursor.Position);
             var work=monitor.WorkingArea;
             if(!placed){
-                right=work.Right-(int)(32*s);bottom=work.Top+(int)(145*s);
+                right=work.Right-(int)(32*s);
+                bottom=work.Top+(int)((84+PocketArt.SettingsRise+13)*s);
                 anchor=new System.Drawing.Point(right,bottom);
             }
             int x=Math.Min(work.Right-(int)(13*s),Math.Max(work.Left+(int)((art.BodyWidth+13)*s),right));
             int y=Math.Min(work.Bottom-(int)(19*s),Math.Max(work.Top+(int)((art.BodyHeight+art.Above+13)*s),bottom));
-            if(moved)anchor=new System.Drawing.Point(x,y);
+            if(moved||Open)anchor=new System.Drawing.Point(x,y);
             placed=true;
             SetWindowPos(hwnd,IntPtr.Zero,x-(int)Math.Round(PocketArt.R*s),y-(int)Math.Round(PocketArt.B*s),0,0,0x15);
         }
@@ -220,6 +237,43 @@ namespace SuiFu {
             el.BeginAnimation(UIElement.OpacityProperty,frames);
         }
         static void Visible(UIElement element,bool on){element.Visibility=on?Visibility.Visible:Visibility.Collapsed;}
+        static void PressFeedback(Button button,FrameworkElement face,double down,double hover=1){
+            var scale=new ScaleTransform();
+            face.RenderTransformOrigin=new Point(.5,.5);face.RenderTransform=scale;
+            var motion=new Spring(.115,v=>scale.ScaleX=scale.ScaleY=1+v);
+            button.MouseEnter+=(s,e)=>motion.To((button.IsPressed?down:hover)-1,true);
+            button.MouseLeave+=(s,e)=>motion.To(0,true);
+            button.PreviewMouseLeftButtonDown+=(s,e)=>motion.To(down-1,true);
+            button.LostMouseCapture+=(s,e)=>motion.To(button.IsMouseOver?hover-1:0,true);
+            button.IsVisibleChanged+=(s,e)=>{if(!button.IsVisible)motion.To(0,false);};
+        }
+        void PositionSettings(){
+            double level=art.SheetLevel,expanded=art.Expansion;
+            bool drawn=Open||level>0;
+            Visible(settings,drawn);Visible(tools,drawn);
+            settings.IsHitTestVisible=Open&&level>.5;
+            tools.IsHitTestVisible=Open&&expanded>.71;
+            settings.IsEnabled=tools.IsEnabled=Open;
+            paperOffset.X=art.SheetLeft+18-Canvas.GetLeft(settings);
+            paperOffset.Y=art.SheetTop-Canvas.GetTop(settings);
+            paperClip.Rect=new Rect(-6,0,286,Math.Max(0,art.Lip-art.SheetTop-1));
+            settings.Opacity=Math.Max(0,Math.Min(1,(level-.5)*3));
+            toolOffset.X=art.SheetLeft-233;
+            toolOffset.Y=art.Lip-177;
+            tools.Opacity=Math.Max(0,Math.Min(1,(expanded-.71)*4.5));
+            // The plus turns into the close mark around the same pivot.
+            if(Open||Mode==PocketState.Idle){
+                double size=28+8*expanded;
+                studTurn.Angle=45*level;
+                studSize.ScaleX=studSize.ScaleY=size/(Open?36:28);
+                studOffset.X=6*((Open?1:0)-expanded);
+                studOffset.Y=5*((Open?1:0)-expanded);
+                metal.Source=PocketArt.Sprite("plus");
+            }else{
+                studTurn.Angle=studOffset.X=studOffset.Y=0;
+                studSize.ScaleX=studSize.ScaleY=1;
+            }
+        }
         void Turn(int delta){
             if(!clicking&&Mode==PocketState.Loaded&&page+delta>=0&&page+delta<displayed.Pages){
                 page+=delta;Present(PocketState.Loaded);
@@ -264,8 +318,8 @@ namespace SuiFu {
             bool sealedBag=mode==PocketState.Sealed,idle=mode==PocketState.Idle;
             bool compact=idle||sealedBag,loaded=mode==PocketState.Loaded,alert=mode==PocketState.Warning;
             art.Show(mode,displayed,page,animate);
-            Visible(settings,Open);Visible(tools,Open);Visible(warning,alert);
-            if(Open){Fade(settings,126,animate);Fade(tools,91,animate);}
+            Visible(warning,alert);
+            if(!Open)enabledSwitch.Finish();
             if(alert)Fade(warning,135,animate);
             DrawCards(loaded);
             Place(head,art.X,art.Y);head.Width=art.BodyWidth;head.Height=art.BodyHeight;
@@ -280,6 +334,7 @@ namespace SuiFu {
             metal.Source=PocketArt.Sprite(idle?"plus":loaded?"copy":sealedBag?"stud":"dismiss");
             metal.Width=metal.Height=compact?28:36;
             Place(stud,compact?512:506,compact?186:181);
+            PositionSettings();
             string caption=idle?(port.Active?"":"已暂停"):loaded?(AwaitingPdf?"核对 PDF":"共 "+displayed.Count+" 项"):
                 sealedBag?"已复制":alert?"请核对":"";
             Caption(caption,compact);Fade(label,sealedBag?184:98,animate);
@@ -349,36 +404,44 @@ namespace SuiFu {
         }
         static void DrawKeys(StackPanel host,string[] labels,bool listening){
             host.Children.Clear();
+            bool compact=labels.Length==4;
+            bool contrast=SystemParameters.HighContrast;
             foreach(var text in labels){
                 var label=new TextBlock{
-                    Text=text,FontSize=12,FontWeight=FontWeights.SemiBold,
-                    Foreground=listening?Paint(22,78,178):Paint(29,51,88),
+                    Text=text,FontSize=12.5,FontWeight=listening?FontWeights.Normal:FontWeights.Medium,
+                    Foreground=contrast?System.Windows.SystemColors.WindowTextBrush:
+                        listening?Paint(0,91,196):Paint(39,39,43),
                     TextAlignment=TextAlignment.Center,VerticalAlignment=VerticalAlignment.Center
                 };
                 host.Children.Add(new Border{
-                    Background=listening?Paint(223,237,255):Paint(255,254,251),
-                    BorderBrush=listening?Paint(54,105,202):Paint(195,193,186),
-                    BorderThickness=new Thickness(1,1,1,2),CornerRadius=new CornerRadius(5),
-                    Height=24,MinWidth=23,Padding=new Thickness(5,0,5,0),
-                    Margin=new Thickness(1.5,0,1.5,0),Child=label
+                    Background=contrast?System.Windows.SystemColors.WindowBrush:
+                        listening?Paint(231,242,255):Paint(255,255,255),
+                    BorderBrush=contrast?System.Windows.SystemColors.WindowTextBrush:
+                        listening?Paint(60,138,233):Paint(216,217,223),
+                    BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(7),
+                    Height=26,MinWidth=compact?24:27,Padding=new Thickness(compact?4:7,0,compact?4:7,0),
+                    Margin=new Thickness(2,0,2,0),Child=label,
+                    Effect=contrast?null:new System.Windows.Media.Effects.DropShadowEffect{
+                        Color=Color.FromRgb(30,36,52),Direction=270,BlurRadius=2,ShadowDepth=1,Opacity=.10
+                    }
                 });
             }
         }
-        void Note(string message,bool alert){
-            tip.Text=message;tip.Foreground=alert?Paint(149,60,6):Paint(83,91,105);
+        void Note(string message){
+            tip.Text=message??"";
+            Visible(tip,tip.Text.Length>0);
         }
         public void Sync(string error){
             if(disposed||capturing)return;
             Recording=false;
             DrawKeys(editKeys,port.Binding.Labels(),false);
-            power.IsChecked=port.Active;
+            enabledSwitch.Set(port.Active,Open&&window.IsVisible);
             toggle.Text=port.Active?"暂停快捷键":"启用快捷键";
             power.ToolTip=SlipTip(toggle.Text);
-            state.Text=port.Active?"已启用":"已暂停";
-            state.Foreground=port.Active?Paint(26,115,68):Paint(98,100,107);
+            Visible(reset,!port.Binding.Equals(Chord.Default));
             tray.Text="随附  ·  "+(port.Active?port.Binding.ToString():"已暂停");
             AutomationProperties.SetName(edit,"修改截取快捷键，当前 "+port.Binding);
-            Note(error??Hint,error!=null);
+            Note(error);
             if(error!=null){
                 if(!Open)Present(PocketState.Settings);
                 return;
@@ -400,7 +463,9 @@ namespace SuiFu {
         void Record(){
             Recording=true;
             DrawKeys(editKeys,new[]{"请按组合键"},true);
-            Note("例如 Ctrl + Alt + L，按 Esc 取消",false);
+            Visible(reset,false);
+            AutomationProperties.SetName(edit,"请按组合键，按 Esc 取消");
+            Note(null);
             window.Activate();edit.Focus();
         }
         void KeyDown(object sender,KeyEventArgs e){
@@ -419,7 +484,7 @@ namespace SuiFu {
             if(e.IsRepeat||key==Key.LeftCtrl||key==Key.RightCtrl||key==Key.LeftShift||key==Key.RightShift||
                key==Key.LeftAlt||key==Key.RightAlt||key==Key.LWin||key==Key.RWin)return;
             var next=new Chord((uint)Keyboard.Modifiers,(uint)KeyInterop.VirtualKeyFromKey(key));
-            if(!next.Valid){Note("试试 Ctrl + Alt 加字母、数字或 F 键",true);return;}
+            if(!next.Valid){Note("试试 Ctrl + Alt 加字母、数字或 F 键");return;}
             Change(port.Active,next);
         }
         public void Reveal(){
@@ -472,7 +537,7 @@ namespace SuiFu {
         }
         public void Dispose(){
             if(disposed)return;
-            disposed=true;CloseTip();generation++;art.Stop();
+            disposed=true;CloseTip();generation++;art.SheetChanged-=PositionSettings;art.Stop();enabledSwitch.Finish();
             linger.Stop();linger.Dispose();
             if(source!=null&&!source.IsDisposed)source.RemoveHook(Hook);
             tray.Visible=false;tray.Dispose();menu.Dispose();icon?.Dispose();

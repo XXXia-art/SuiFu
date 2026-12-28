@@ -42,6 +42,8 @@ python demo/build.py
 
 [WPF 绘制](../shortcut/PocketArt.cs)在静止时停止逐帧回调。纸张依次滑入，退出时下沉，袋盖盖住袋口。Windows 关闭动画或启用高对比度时直接切换。首次显示才解码对应素材，界面不读取真实附件生成缩略图。 [阴影](../shortcut/PocketShadow.cs)跟随圆角与折角。[离线演示](../demo/leather.js)复用同一组图层。
 
+设置卡片有两行。第一行放标题和开关，第二行放快捷键。仅在自定义快捷键后显示恢复按钮。文字优先使用系统已安装的字体。[开关与纸卡](../shortcut/Motion.cs)采用临界阻尼弹簧，中途反向时保留当前位置和速度。纸卡与文字一起在袋口处裁切，金属扣随卡片转动 45°。
+
 实际窗口测试需要 Windows 桌面和 .NET Framework 4.8。以下命令只编译测试入口，使用示例文件名绘制状态，结果不会打进正式程序。最后一条通过 Playwright 排版原生控件输出的透明帧。
 
 ~~~powershell
@@ -49,6 +51,8 @@ python build_sdk.py --test-surface
 .\build\bin\SurfaceCheck.exe build\surface
 python design/proofs.py build/surface
 ~~~
+
+给 `SurfaceCheck.exe build\surface` 追加 `--sequence`，可在 `build\surface\motion` 输出每秒 60 帧的设置开合与开关动画。帧来自 WPF 控件，不采集桌面内容。
 
 ## 交互参考
 
