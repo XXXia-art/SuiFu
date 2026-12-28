@@ -56,7 +56,7 @@ namespace SuiFu {
     sealed class LineOverlay:IDisposable{
         public static LineOverlay Current;
         public static bool Visible;
-        public bool Dragging=>false;
+        public bool ReceivingInput{get;set;}
         public event Action<int> Confirm;
         public event Action Cancel;
         public event Action<int> ScrollChat;
@@ -96,6 +96,12 @@ static class LineSessionTests {
             if(Math.Abs(y-70)<7||Math.Abs(y-190)<6)probe[y*Win.w+x]=0xff88bf;
         Must(!MotionProbe.Changed(frozen,probe,70,190,8),"rules triggered idle work");
         Must(MotionProbe.Changed(frozen,Win.Slice(74).Pixels,70,190,8),"missed native scroll");
+        var motion=new MotionProbe();
+        for(int y=11;y<28;y++)Array.Fill(probe,0x376094,y*Win.w+18,26);
+        Must(motion.Wake(frozen,probe,70,190,8),"missed the initial overlay");
+        for(int i=0;i<40;i++)Must(!motion.Wake(frozen,probe,70,190,8),"constant pointer kept hiding the picker");
+        Must(motion.Wake(frozen,Win.Slice(74).Pixels,70,190,8),"missed scroll after a stationary pointer");
+        Must(!motion.Wake(frozen,frozen.Pixels,70,190,8)&&motion.Wake(frozen,probe,70,190,8),"stale wake state");
         var reference=Win.Slice(0);
         Array.Copy(Win.Slice(74).Pixels,reference.Pixels,reference.Pixels.Length);reference.RefreshSamples();
         Must(Stitch.Match(frozen,reference).Delta==74,"stale reused buffer");
@@ -106,7 +112,10 @@ static class LineSessionTests {
             picker.Pick(25);
             for(int i=0;i<40;i++)System.Windows.Forms.Timer.Pulse();
             Must(picker.Reads<=2,"idle flash");
-            Win.at=177;Win.Refresh();System.Windows.Forms.Timer.Pulse();
+            int before=picker.Reads;
+            picker.ReceivingInput=true;Win.at=177;Win.Refresh();System.Windows.Forms.Timer.Pulse();
+            Must(picker.Reads==before&&LineOverlay.Visible,"picker hidden during a pointer gesture");
+            picker.ReceivingInput=false;System.Windows.Forms.Timer.Pulse();
             Must(picker.Reads==3,"unrouted scroll ignored");
             picker.Pick(235);
             for(int i=0;i<4;i++)System.Windows.Forms.Timer.Pulse();

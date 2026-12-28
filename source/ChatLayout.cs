@@ -23,7 +23,7 @@ namespace SuiFu {
         // A separator can be a single low-contrast grey line, or a step
         // between the title area and the chat background. Require support
         // across most of the panel, even next to a partially visible photo.
-        static List<Rule> Horizontal(Frame f,int start,int end,int minWidth){
+        static List<Rule> Horizontal(Frame f,int start,int end,int minWidth,bool editor=false){
             var lines=new List<Rule>();
             var p=f.Pixels;int w=f.Width;
             for(int y=Math.Max(5,start);y<Math.Min(f.Height-5,end);y++){
@@ -43,8 +43,12 @@ namespace SuiFu {
                         }
                         total++;
                     }
-                    if(above*10<total*7||Math.Max(below,step)*10<total*6)continue;
-                    bool thin=below>=step;
+                    bool partial=above*10<total*7||Math.Max(below,step)*10<total*6;
+                    // In dark mode a document card can touch the input border
+                    // with exactly the same grey. Require the continuous rule,
+                    // a visible contrast on both sides, and BOTH editor rims.
+                    if(partial&&(!editor||below*3<total))continue;
+                    bool thin=partial||below>=step;
                     if(!thin){
                         // The trailing edge of a 1-3 px rule is not a
                         // second boundary.
@@ -58,8 +62,10 @@ namespace SuiFu {
                             if(same*10<total*7)break;
                         }
                     }
+                    var rule=new Rule{Left=left,Right=x,Top=y,Bottom=bottom,Thin=thin};
+                    if(partial&&(!Rim(f,rule,false)||!Rim(f,rule,true)))continue;
                     if(lines.Count>=72)return new List<Rule>();
-                    lines.Add(new Rule{Left=left,Right=x,Top=y,Bottom=bottom,Thin=thin});
+                    lines.Add(rule);
                 }
             }
             return lines;
@@ -142,7 +148,7 @@ namespace SuiFu {
             // The rounded text editor in WeChat 4 has both a top and a
             // bottom edge. The bottom edge has no room for a toolbar below
             // it, and must never end up in the captured viewport.
-            var footers=Horizontal(f,Math.Max(174,h/3),h-40,minWidth);
+            var footers=Horizontal(f,Math.Max(174,h/3),h-40,minWidth,true);
             if(headers.Count==0){why="找不到聊天标题下沿，请收起详情栏再试";return Rectangle.Empty;}
             if(footers.Count==0){why="找不到输入框上沿，请退出多选再试";return Rectangle.Empty;}
             bool between=false,inside=false;

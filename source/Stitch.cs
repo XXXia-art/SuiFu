@@ -31,7 +31,33 @@ namespace SuiFu {
     }
     // A cheap wake-up probe while no wheel input has been received. Never
     // export the probe, which can include the two rules and the input shield.
-    internal static class MotionProbe {
+    internal sealed class MotionProbe {
+        // A mouse highlight or a scrollbar can differ from the last stitched
+        // frame indefinitely. If the same sampled picture already woke the
+        // picker, don't hide the input surface again until something moves.
+        // These samples are never used for stitching or attachment checks.
+        int[] previous;
+        Frame basis;
+        int lastCursor,lastAnchor,lastPad;
+        public bool Wake(Frame reference,int[] now,int cursor,int anchor,int pad){
+            if(!Changed(reference,now,cursor,anchor,pad)){basis=null;return false;}
+            if(now==null||now.Length!=reference.Pixels.Length){basis=null;return true;}
+            int w=reference.Width,h=reference.Height,step=Math.Max(2,w/146);
+            int count=(1+w/step)*(1+h/3);
+            if(previous==null||previous.Length<count)previous=new int[count];
+            bool different=reference!=basis||cursor!=lastCursor||anchor!=lastAnchor||pad!=lastPad;
+            int n=0;
+            for(int y=2;y<h-2;y+=3){
+                if(cursor>=0&&Math.Abs(y-cursor)<=pad||anchor>=0&&Math.Abs(y-anchor)<=pad)continue;
+                for(int x=8;x<w-12;x+=step){
+                    int value=now[y*w+x]&0xffffff;
+                    if(value!=previous[n])different=true;
+                    previous[n++]=value;
+                }
+            }
+            basis=reference;lastCursor=cursor;lastAnchor=anchor;lastPad=pad;
+            return different;
+        }
         public static bool Changed(Frame reference,int[] now,int cursor,int anchor,int pad){
             if(now==null||now.Length!=reference.Pixels.Length)return true;
             int w=reference.Width,h=reference.Height;

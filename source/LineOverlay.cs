@@ -10,6 +10,7 @@ namespace SuiFu {
     // no copied background bitmap, pointer animation or full-pane repaint.
     sealed class LineOverlay:Form {
         readonly GuideBand first=new GuideBand(false),moving=new GuideBand(true);
+        readonly MotionProbe motion=new MotionProbe();
         readonly Rectangle area;
         Bitmap scratch;
         Frame firstBank,secondBank;
@@ -17,12 +18,16 @@ namespace SuiFu {
         int? anchor;
         bool down,uncertain,coasting,closing;
         string hint;
-        public bool Dragging{get{return down;}}
+        // An accessibility client can focus this surface just before sending
+        // the button-down event. Don't hide it between those two events.
+        public bool ReceivingInput{get{return down||Visible&&IsHandleCreated&&Win.GetForegroundWindow()==Handle;}}
         public event Action<int> Confirm;
         public event Action Cancel;
         public event Action<int> ScrollChat;
         public LineOverlay(Rectangle pane){
-            area=pane;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;
+            area=pane;FormBorderStyle=FormBorderStyle.None;TopMost=true;
+            Text=AccessibleName="随附 · 选择聊天范围";
+            AccessibleDescription="在两条消息之间单击，滚动后再次单击。右键取消。";
             AutoScaleMode=AutoScaleMode.None;StartPosition=FormStartPosition.Manual;
             Bounds=pane;Cursor=Cursors.Cross;
             // Alpha 1 accepts local mouse input. No global mouse hook. The
@@ -31,7 +36,10 @@ namespace SuiFu {
         }
         protected override bool ShowWithoutActivation{get{return true;}}
         protected override CreateParams CreateParams{get{
-            var c=base.CreateParams;c.ExStyle|=0x08000000|0x80;return c;
+            // Use an independent, named surface for accessibility hit testing.
+            // NOACTIVATE keeps it out of the taskbar without a hidden owner.
+            const int NoActivate=0x08000000,AppWindow=0x00040000;
+            var c=base.CreateParams;c.ExStyle=(c.ExStyle|NoActivate)&~AppWindow;return c;
         }}
         protected override void WndProc(ref Message m){
             if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
@@ -106,7 +114,7 @@ namespace SuiFu {
         }
         public bool Changed(Frame keep){
             int pad=(int)Math.Ceiling((hint==null?8:37)*Win.ScaleAt(area));
-            return MotionProbe.Changed(keep,Grab(keep,true).Pixels,cursorY,anchor??-1,pad);
+            return motion.Wake(keep,Grab(keep,true).Pixels,cursorY,anchor??-1,pad);
         }
         public Frame ReadClean(Frame keep){
             if(Visible)throw new InvalidOperationException("请重新选段");

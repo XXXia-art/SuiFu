@@ -11,7 +11,13 @@ namespace SuiFu {
         class Popup {
             public AutomationElement copy,save;
             public IntPtr handle;
+            public Func<bool,bool> Select {get;set;}
+            public Action Cancel {get;set;}
+            public bool CanCopy {get{return copy!=null||Select!=null;}}
+            public bool CanSave {get{return save!=null||Select!=null;}}
         }
+        partial void OpenRendered(TargetRow row,Frame frame,ref Popup menu);
+        partial void CheckRenderedPhoto(TargetRow row,Frame frame,Asset photo,ref bool matches);
         Popup FindPopup(Point at){
             var windows=AutomationElement.RootElement.FindAll(TreeScope.Children,new PropertyCondition(AutomationElement.ProcessIdProperty,(int)pid));
             foreach(AutomationElement top in windows) {
@@ -42,6 +48,11 @@ namespace SuiFu {
         }
         Popup OpenMenu(TargetRow hit,Frame frame){
             Guard();
+            if(hit.element==null){
+                Popup visual=null;
+                if(rendered)OpenRendered(hit,frame,ref visual);
+                return visual;
+            }
             var point=Inside(hit.rect,area,frame);
             if(point.IsEmpty||FindPopup(point)!=null)return null;
             for(int attempt=0;attempt<2;attempt++){
@@ -67,6 +78,7 @@ namespace SuiFu {
             return null;
         }
         void Dismiss(Popup menu){
+            if(menu!=null&&menu.Cancel!=null){menu.Cancel();return;}
             if(menu!=null&&Owner(menu.handle,pid)&&menu.handle!=target){
                 try{
                     var top=AutomationElement.FromHandle(menu.handle).Current;
@@ -76,6 +88,7 @@ namespace SuiFu {
             }
         }
         bool InvokeMenu(Popup menu,bool save){
+            if(menu.Select!=null)return menu.Select(save);
             var node=save?menu.save:menu.copy;
             if(node==null||!Owner(menu.handle,pid))return false;
             var foreground=Win.GetForegroundWindow();
@@ -100,9 +113,14 @@ namespace SuiFu {
             if(!PostMessage(child,0x201,new IntPtr(1),XY(pt.X,pt.Y)))return false;
             return PostMessage(child,0x202,IntPtr.Zero,XY(pt.X,pt.Y));
         }
-        bool Back(){
-            for(int i=0;i<15;i++){
+        bool Back(bool afterSave=false){
+            // WeChat 4 displays a centred save confirmation over the chat.
+            // Wait for it to clear. Never mask it out or relax pixel checks.
+            for(int i=0;i<(afterSave?88:24);i++){
                 Pause(55);
+                token.ThrowIfCancellationRequested();
+                if(!Owner(Win.GetForegroundWindow(),pid))return false;
+                CheckClipboard();
                 if(Foreground()&&Win.ValidTarget(area,target)&&walk.Check(Win.Capture(area)))return true;
             }
             return false;
@@ -112,11 +130,11 @@ namespace SuiFu {
             Popup popup=OpenMenu(hit,frame);
             if(popup==null){item.issue="无法定位这条消息的菜单";return;}
             Asset chosen=null,bitmap=null;
-            bool allowSave=popup.save!=null;
+            bool allowSave=popup.CanSave;
             string method="复制";
             var before=Win.GetClipboardSequenceNumber();
             try{CheckClipboard();}catch{Dismiss(popup);throw;}
-            if(popup.copy!=null&&!item.video){
+            if(popup.CanCopy&&!item.video){
                 if(InvokeMenu(popup,false)){
                     for(int i=0;i<18;i++){
                         Pause(65);var after=Win.GetClipboardSequenceNumber();
@@ -128,7 +146,7 @@ namespace SuiFu {
                             result.ExpectedClipboard=after;
                         }
                         var temp=new List<Asset>();
-                        int count=FilesIn.FromClipboard(temp,pid,after,item.image,item.name,false);
+                        int count=FilesIn.FromClipboard(temp,pid,after,item.image,item.name,false,fromOcr:rendered);
                         if(count==0)continue;
                         if(temp[0].Name.StartsWith("剪贴板副本-",StringComparison.Ordinal))bitmap=temp[0];
                         else chosen=temp[0];
@@ -139,23 +157,26 @@ namespace SuiFu {
                 popup=null;
             }
             bool pdf=!item.image&&!item.video&&item.name!=null&&Formats.Extension(item.name)=="pdf";
-            Asset saved=null;
+            Asset saved=null;bool saving=false;
             if(allowSave&&(chosen==null||pdf||item.image)){
                 // Use the same verified card again. Opening a different popup
                 // or switching chats must not silently confirm the first copy.
                 if(popup==null)popup=OpenMenu(hit,frame);
                 if(popup!=null){
-                    if(InvokeMenu(popup,true))saved=SaveFromDialog(item);
+                    if(InvokeMenu(popup,true)){saving=true;saved=SaveFromDialog(item);}
                     else Dismiss(popup);
                 }
             }else if(popup!=null)Dismiss(popup);
-            if(!Back())throw new InvalidOperationException("未回到同一处消息，已停止取件。");
+            if(!Back(saving))throw new InvalidOperationException("未回到同一处消息，已停止取件。");
             if(item.image&&(saved!=null||chosen!=null)){
                 string issue;
                 chosen=PhotoProof.Choose(chosen,saved,item.bounds,out issue);
                 if(chosen==null){item.issue=issue;return;}
                 if(ReferenceEquals(chosen,saved))method="另存为";
             }else if(pdf&&chosen!=null&&saved!=null){
+                if(!string.Equals(chosen.Name,saved.Name,StringComparison.OrdinalIgnoreCase)){
+                    item.issue="同一张卡片的两份 PDF 文件名不同";return;
+                }
                 if(!chosen.Bytes.SequenceEqual(saved.Bytes)){
                     item.issue="同一张卡片的两份 PDF 内容不同";return;
                 }
@@ -174,6 +195,14 @@ namespace SuiFu {
             }
             if(Formats.Extension(chosen.Name)=="png"&&!ContentChecks.PngPixels(chosen.Bytes)){
                 item.issue="图片下载不完整，请下载后重试";return;
+            }
+            if(rendered&&item.image){
+                bool matches=false;
+                CheckRenderedPhoto(hit,frame,chosen,ref matches);
+                if(!matches){item.issue="取得的图片和消息画面无法核对";return;}
+            }else if(rendered){
+                if(!VisualCards.MatchesLabel(chosen.Name,item.name)){item.issue="文件名与消息卡片不符";return;}
+                item.name=chosen.Name;
             }
             FilesIn.Append(result.Files,chosen,file=>{
                 result.Link(file,item.bounds);
@@ -212,7 +241,7 @@ namespace SuiFu {
                 if(!OwnedDialog(popup))continue;
                 var d=AutomationElement.FromHandle(popup);
                 var c=d.Current;
-                if(c.ClassName=="#32770"&&new[]{"另存为","另存為","保存","儲存","Save As","Save"}.Contains(c.Name,StringComparer.OrdinalIgnoreCase)){
+                if(c.ClassName=="#32770"&&IsSaveTitle(c.Name)){
                     dialog=d;break;
                 }
             }
@@ -236,6 +265,7 @@ namespace SuiFu {
                 var original=Path.GetFileName(value.Current.Value??"");
                 // Never consume a path or a directory suggested by an untrusted message.
                 string name=item.image||item.video?original:item.name;
+                if(rendered&&!item.image&&VisualCards.MatchesLabel(original,item.name))name=original;
                 if(!Formats.Accepts(name)||item.image&&!Asset.IsImage(name)||item.video&&!Formats.Video(name))return null;
                 if(!item.image&&!string.IsNullOrEmpty(original)&&!string.Equals(original,name,StringComparison.OrdinalIgnoreCase)&&
                    !string.Equals(original,Path.GetFileNameWithoutExtension(name),StringComparison.OrdinalIgnoreCase))return null;
@@ -278,6 +308,12 @@ namespace SuiFu {
                 try{if(submitted&&path!=null&&File.Exists(path))File.Delete(path);}catch{}
                 try{if(created&&folder!=null)Directory.Delete(folder,false);}catch{}
             }
+        }
+        internal static bool IsSaveTitle(string text){
+            string title=Compact(text);
+            if(title.EndsWith("...",StringComparison.Ordinal))title=title.Substring(0,title.Length-3).TrimEnd();
+            else if(title.EndsWith("…",StringComparison.Ordinal))title=title.Substring(0,title.Length-1).TrimEnd();
+            return new[]{"另存为","另存為","保存","儲存","Save As","Save"}.Contains(title,StringComparer.OrdinalIgnoreCase);
         }
     }
 }

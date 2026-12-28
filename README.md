@@ -25,5 +25,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XXXia-art/SuiFu/raw/2c5ac98508aff829299150c3fa3fd2e8c7d8404e/v0.9.1/SuiFu-0.9.1-Windows-x64.zip" title="下载随附 0.9.1，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.1 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="docs/guide.md">指南</a>
+  <a href="https://github.com/XXXia-art/SuiFu/raw/1a0a81bdd7aefce7fe7d835663efd8c91ede5bb0/v0.9.2.1/SuiFu-0.9.2.1-Windows-x64.zip" title="下载随附 0.9.2.1，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.2.1 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/blob/1a0a81bdd7aefce7fe7d835663efd8c91ede5bb0/v0.9.2.1/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="docs/guide.md">指南</a>
 </p>
+
+**0.9.2.1** 改进了鼠标选线的稳定性，修复了部分 Windows 微信窗口只能复制长图、漏掉原图和 PDF 的问题。已在微信「文件传输助手」实测，一次粘贴即可在 Codex 输入框看到这三份文件。[查看测试记录和构建步骤](docs/testing.md)

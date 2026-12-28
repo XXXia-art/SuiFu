@@ -118,13 +118,15 @@ namespace SuiFu {
             return Rectangle.FromLTRB(rect.left,rect.top,rect.right,rect.bottom);
         }
         static string ShortReason(string reason){
-            if(reason.Contains("PDF"))return reason.Contains("内容不同")?
+            if(reason.Contains("文字识别"))return "本机文字识别不可用，未整批复制";
+            if(reason.Contains("文件名")&&!reason.Contains("PDF"))return "文件名无法核对，未整批复制";
+            if(reason.Contains("PDF"))return reason.Contains("内容不同")||reason.Contains("文件名不同")?
                 "两份 PDF 不一致，请核对后重试":"PDF 未取到或不完整，请重新下载";
             if(reason.Contains("缩略图"))return "只找到缩略图，请查看原图后重试";
             if(reason.Contains("图片"))return "图片不完整或不一致，请重新下载";
             if(reason.Contains("剪贴板"))return "剪贴板已变化，未整批复制";
-            if(reason.Contains("卡片"))return "横线经过附件，请在消息间重新选择";
             if(reason.Contains("窗口")||reason.Contains("变化")||reason.Contains("画面"))return "画面有变，未整批复制";
+            if(reason.Contains("卡片"))return "横线经过附件，请在消息间重新选择";
             if(reason.Contains("控件"))return "微信未提供完整消息，未整批复制";
             if(reason.Contains("超时"))return "微信取件超时，未整批复制";
             if(reason.Contains("重复"))return "无法确认拼接，未整批复制";

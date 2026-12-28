@@ -184,7 +184,7 @@ namespace SuiFu {
             lastMotion=Win.UtcNow;
         }
         void LineTick(){
-            if(picker.Dragging)return;
+            if(picker.ReceivingInput)return;
             try{
                 if(Win.GetForegroundWindow()!=target||Win.Pid(target)!=pid||!SameGeometry()){
                     AbortLines("已离开原微信窗口或窗口已移动，本次选择已取消。");return;

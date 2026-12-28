@@ -159,6 +159,13 @@ static class LayoutTests {
         var lowerOnly=Make(2560,1394,490,90,1203,32,1,true,false,true,false,true,false,false,true);
         Must(ChatLayout.Find(lowerOnly,pt).IsEmpty,"bottom border accepted as composer top");
         Must(ChatLayout.Find(Wide(true,false),pt).IsEmpty,"missing composer");
+        foreach(bool rims in new[]{true,false}){
+            var covered=Make(900,960,0,118,547,25,2,true,editor:rims);
+            for(int y=506;y<547;y++)Array.Fill(covered.Pixels,0x303030,y*900+420,372);
+            var bounds=ChatLayout.Find(covered,new Point(101,314));
+            Must(rims?bounds==Rectangle.FromLTRB(3,120,896,547):bounds.IsEmpty,
+                "a file touching the input border needs both editor rims");
+        }
         Must(ChatLayout.Find(Wide(true,true,false,false,true),pt).IsEmpty,"invented divider");
         Must(ChatLayout.Find(Wide(extra:true),pt).IsEmpty,"competing dividers");
         Must(ChatLayout.Find(Wide(),new Point(80,512)).IsEmpty,"left contacts");

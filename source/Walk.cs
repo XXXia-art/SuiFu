@@ -29,6 +29,9 @@ namespace SuiFu {
             for(int y=low;y<high;y++)readable[y]=true;
         }
         public bool AllReadable {get{return readable.All(x=>x);}}
+        public List<VisualCards.Card> FindCards(double scale){
+            return VisualCards.Find(pixels,w,Span,scale);
+        }
         public Walk(Stitch frozen,int[] bitmap):this(frozen,bitmap,new ChatRange(0,frozen.Height)){}
         public Walk(Stitch frozen,int[] bitmap,ChatRange span){
             if(span.Height<=0||span.Bottom>frozen.Height)throw new ArgumentException("选段已失效");

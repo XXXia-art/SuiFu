@@ -25,6 +25,8 @@
     <Compile Include="../source/ContentChecks.cs"/>
     <Compile Include="../source/PhotoProof.cs"/>
     <Compile Include="../source/Walk.cs"/>
+    <Compile Include="../source/VisualCards.cs"/>
+    <Compile Include="../source/MenuProof.cs"/>
     <Compile Include="../source/WeChatMenu.cs"/>
     <Compile Include="../source/MessageCommands.cs"/>
   </ItemGroup>

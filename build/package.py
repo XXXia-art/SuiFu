@@ -4,12 +4,12 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import os,shutil,hashlib,struct,zlib
 os.chdir(P(__file__).resolve().parents[1])
 out=P(os.environ.get('OUTPUT_DIR','deliver'));out.mkdir(parents=True,exist_ok=True)
-prefix='SuiFu-0.9.1-'
+prefix='SuiFu-0.9.2.1-'
 def pack(name,files):
  path=out/(prefix+name)
  with ZipFile(path,'w') as z:
   for key,src in sorted(files.items()):
-   info=ZipInfo(key,(2026,12,27,0,0,0))
+   info=ZipInfo(key,(2026,12,28,0,0,0))
    info.create_system=0;info.external_attr=32
    # Some Info-ZIP readers treat DOS-hosted names as OEM even when the
    # language encoding bit is set. Mirror UTF-8 in the Unicode Path field.
@@ -22,13 +22,14 @@ def pack(name,files):
  print(path,len(files),path.stat().st_size)
 exe=P('build/bin/SuiFu.exe')
 guide=P('使用说明.txt')
-assert guide.read_bytes()==('\ufeff'+P('build/guide.txt').read_text().replace('\n','\r\n')).encode()
+assert guide.read_bytes()==('\ufeff'+P('build/guide.txt').read_text(encoding='utf-8').replace('\n','\r\n')).encode()
 raw=exe.read_bytes()
 assert raw[:2]==b'MZ' and b'WebView2' not in raw and b'ShortcutPort' in raw and b'Microsoft.Web' not in raw
 assert P('shortcut/Island.xaml').read_bytes() in raw and b'NotifyIcon' in raw and b'BatchKey' not in raw
 layers=list(P('shortcut/art').glob('*.png'))
 assert len(layers)==19 and all(p.read_bytes() in raw for p in layers)
 assert b'SurfaceCheck' not in raw and b'PocketBatch' in raw and b'PocketArt' in raw
+assert b'VisualCards' in raw and b'ReadPopup' in raw and b'ScreenText' in raw
 pack('Windows-x64.zip',{'SuiFu.exe':exe,'使用说明.txt':guide})
 source={}
 for pattern in ['.gitignore','.gitattributes','README.md','使用说明.txt','build_sdk.py','docs/*.md','docs/*.png','docs/*.webm','docs/*.webp','docs/*.mp4','许可/*.txt',

@@ -81,9 +81,9 @@ namespace SuiFu {
             var data=File.ReadAllBytes(path);
             return Formats.Valid(Path.GetFileName(path),data)?new Asset(Path.GetFileName(path),data):null;
         }
-        public static int FromClipboard(List<Asset> list,uint pid,uint seq,bool image,string name,bool manual,Action<Asset> link=null){
+        public static int FromClipboard(List<Asset> list,uint pid,uint seq,bool image,string name,bool manual,Action<Asset> link=null,bool fromOcr=false){
             if(seq!=Win.seq||pid!=10||manual||Win.clip==null)throw new Exception("wrong clipboard owner or sequence");
-            if(image?!Formats.Picture(Win.clip.Name):name!=Win.clip.Name)return 0;
+            if(image?!Formats.Picture(Win.clip.Name):fromOcr?!VisualCards.MatchesLabel(Win.clip.Name,name):name!=Win.clip.Name)return 0;
             return Append(list,Win.clip,link);
         }
     }

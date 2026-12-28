@@ -93,9 +93,19 @@ namespace SuiFu {
             public AutomationElement element;
             public Rectangle rect;
         }
+        partial void ScanRendered(Frame frame,List<TargetRow> hits,ref bool handled);
+        bool rendered;
+        List<TargetRow> WithoutRows(Frame frame,List<TargetRow> hits){
+            Guard();
+            if(!walk.Check(Win.Capture(area)))throw new InvalidOperationException("聊天画面已变化，未复制");
+            ScanRendered(frame,hits,ref rendered);
+            if(!rendered)result.NoProvider=true;
+            return hits;
+        }
         List<TargetRow> Scan(Frame frame){
             Guard();
             var hits=new List<TargetRow>();bool visible=false,hasRows=false;
+            if(rendered)return WithoutRows(frame,hits);
             System.Collections.IEnumerable rows;
             try{
                 var root=AutomationElement.FromHandle(target);
@@ -104,11 +114,7 @@ namespace SuiFu {
             }catch(Exception ex)when(result.AllowScreenshotOnly&&walk.Pages==0&&result.Files.Count==0&&
                 (ex is System.Runtime.InteropServices.COMException||ex is ElementNotAvailableException||
                  ex is InvalidOperationException||ex is UnauthorizedAccessException)){
-                // No menu interaction took place. A stale/absent provider is
-                // different from a failure after retrieving part of a batch.
-                Guard();
-                if(!walk.Check(Win.Capture(area)))throw new InvalidOperationException("聊天画面已变化，未复制");
-                result.NoProvider=true;return hits;
+                return WithoutRows(frame,hits);
             }
             foreach(AutomationElement row in rows){
                 token.ThrowIfCancellationRequested();
@@ -169,10 +175,10 @@ namespace SuiFu {
                 if(!video&&!img&&(label==null||!Formats.Accepts(label)))continue;
                 hits.Add(new TargetRow{item=item,element=row,rect=r});
             }
-            // Do not replay scroll events through a client without any
-            // recognised UIA rows. No menu or file operation has run yet.
+            // Only the first, untouched screen may select a different provider.
+            // Never turn a partial or failed retrieval into screenshot success.
             if(!hasRows&&walk.Pages==0&&result.AllowScreenshotOnly&&result.Files.Count==0){
-                Guard();result.NoProvider=true;
+                return WithoutRows(frame,hits);
             }
             if(visible)walk.MarkReadable();
             return hits.OrderBy(x=>x.rect.Top).ToList();

@@ -66,13 +66,18 @@ namespace SuiFu {
             }
             return null;
         }
-        public static int FromClipboard(List<Asset> list,uint pid, uint seq, bool image,string expectedName, bool manual,Action<Asset> link=null) {
+        public static int FromClipboard(List<Asset> list,uint pid, uint seq, bool image,string expectedName, bool manual,
+                                        Action<Asset> link=null,bool fromOcr=false) {
             string[] paths=Paths(pid,seq);
             if(paths==null)return 0;
             int n=0;
             foreach(var path in paths){
-                if(!manual&&(image?!Asset.IsImage(path):!String.Equals(Path.GetFileName(path),expectedName,StringComparison.OrdinalIgnoreCase)))continue;
                 try{
+                    if(!manual){
+                        var name=Path.GetFileName(path);
+                        if(image?!Asset.IsImage(name):fromOcr?!VisualCards.MatchesLabel(name,expectedName):
+                            !String.Equals(name,expectedName,StringComparison.OrdinalIgnoreCase))continue;
+                    }
                     var a=ReadLocal(path);
                     if(a!=null)n+=Append(list,a,link);
                 }catch{}
