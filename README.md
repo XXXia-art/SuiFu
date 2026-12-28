@@ -1,6 +1,16 @@
 # 随附下载
 
-[项目首页](https://github.com/XXXia-art/SuiFu) · [使用指南](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.1/docs/guide.md) · [真实微信测试记录](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.1/docs/testing.md)
+[项目首页](https://github.com/XXXia-art/SuiFu) · [使用指南](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.2/docs/guide.md) · [测试记录](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.2/docs/testing.md)
+
+## v0.9.2.2 · 两行设置卡片
+
+**[下载 SuiFu-0.9.2.2-Windows-x64.zip（约 4.1 MiB）](https://github.com/XXXia-art/SuiFu/raw/refs/heads/downloads/v0.9.2.2/SuiFu-0.9.2.2-Windows-x64.zip)**　·　[SHA-256](v0.9.2.2/SHA256SUMS.txt)
+
+先退出旧版，将压缩包完整解压到新文件夹，运行 **SuiFu.exe**。适用于 Windows 10 / 11 x64，需要 .NET Framework 4.8。便携版未签名。
+
+点文件袋的皮面打开设置。用开关暂停或启用快捷键，点键帽录入新组合。改过快捷键后，点回转箭头可恢复 **Ctrl + Alt + L**。
+
+[查看新版设置](https://github.com/XXXia-art/SuiFu/blob/v0.9.2.2/docs/native-settings.png) · [预览收放动效](https://github.com/XXXia-art/SuiFu/raw/v0.9.2.2/docs/settings-motion.mp4)
 
 ## v0.9.2.1 · 微信原图和 PDF 一起复制
 
