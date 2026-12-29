@@ -21,6 +21,7 @@
     <Compile Include="../source/Outcome.cs"/>
     <Compile Include="../source/SelectionBatch.cs"/>
     <Compile Include="../source/Packet.cs"/>
+    <Compile Include="../source/LocalAttachment.cs"/>
     <Compile Include="../source/Formats.cs"/>
     <Compile Include="../source/ContentChecks.cs"/>
     <Compile Include="../source/PhotoProof.cs"/>

@@ -18,9 +18,15 @@ namespace SuiFu {
         int? anchor;
         bool down,uncertain,coasting,closing;
         string hint;
-        // An accessibility client can focus this surface just before sending
-        // the button-down event. Don't hide it between those two events.
-        public bool ReceivingInput{get{return down||Visible&&IsHandleCreated&&Win.GetForegroundWindow()==Handle;}}
+        // An input client may activate the transparent surface OR either
+        // guide before button-down. Use the caller's foreground snapshot
+        // and never create a handle just to check ownership.
+        public bool ReceivingInput(IntPtr foreground){
+            return down||Visible&&foreground!=IntPtr.Zero&&(
+                IsHandleCreated&&foreground==Handle||
+                first.IsHandleCreated&&foreground==first.Handle||
+                moving.IsHandleCreated&&foreground==moving.Handle);
+        }
         public event Action<int> Confirm;
         public event Action Cancel;
         public event Action<int> ScrollChat;

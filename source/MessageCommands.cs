@@ -16,8 +16,8 @@ namespace SuiFu {
             public bool CanCopy {get{return copy!=null||Select!=null;}}
             public bool CanSave {get{return save!=null||Select!=null;}}
         }
-        partial void OpenRendered(TargetRow row,Frame frame,ref Popup menu);
-        partial void CheckRenderedPhoto(TargetRow row,Frame frame,Asset photo,ref bool matches);
+        partial void OpenRendered(TargetRow row,ref Popup menu);
+        partial void CheckRenderedPhoto(TargetRow row,Asset photo,ref bool matches);
         Popup FindPopup(Point at){
             var windows=AutomationElement.RootElement.FindAll(TreeScope.Children,new PropertyCondition(AutomationElement.ProcessIdProperty,(int)pid));
             foreach(AutomationElement top in windows) {
@@ -50,7 +50,7 @@ namespace SuiFu {
             Guard();
             if(hit.element==null){
                 Popup visual=null;
-                if(rendered)OpenRendered(hit,frame,ref visual);
+                if(rendered)OpenRendered(hit,ref visual);
                 return visual;
             }
             var point=Inside(hit.rect,area,frame);
@@ -88,6 +88,7 @@ namespace SuiFu {
             }
         }
         bool InvokeMenu(Popup menu,bool save){
+            if(save&&result.DirectCopy)return false;
             if(menu.Select!=null)return menu.Select(save);
             var node=save?menu.save:menu.copy;
             if(node==null||!Owner(menu.handle,pid))return false;
@@ -125,17 +126,19 @@ namespace SuiFu {
             }
             return false;
         }
-        void Take(TargetRow hit,Frame frame){
+        void Take(TargetRow hit,Frame frame,bool allowPhotoRetry=true){
             var item=hit.item;
             Popup popup=OpenMenu(hit,frame);
             if(popup==null){item.issue="无法定位这条消息的菜单";return;}
             Asset chosen=null,bitmap=null;
-            bool allowSave=popup.CanSave;
+            bool allowSave=!result.DirectCopy&&popup.CanSave;
             string method="复制";
             var before=Win.GetClipboardSequenceNumber();
+            bool invoked=false;
             try{CheckClipboard();}catch{Dismiss(popup);throw;}
-            if(popup.CanCopy&&!item.video){
+            if(popup.CanCopy&&(!item.video||result.DirectCopy)){
                 if(InvokeMenu(popup,false)){
+                    invoked=true;
                     for(int i=0;i<18;i++){
                         Pause(65);var after=Win.GetClipboardSequenceNumber();
                         if(after==before)continue;
@@ -146,9 +149,12 @@ namespace SuiFu {
                             result.ExpectedClipboard=after;
                         }
                         var temp=new List<Asset>();
-                        int count=FilesIn.FromClipboard(temp,pid,after,item.image,item.name,false,fromOcr:rendered);
+                        int count=FilesIn.FromClipboard(temp,pid,after,item.image,item.name,false,
+                            fromOcr:rendered,filesOnly:result.DirectCopy,video:item.video);
                         if(count==0)continue;
-                        if(temp[0].Name.StartsWith("剪贴板副本-",StringComparison.Ordinal))bitmap=temp[0];
+                        if(Win.GetClipboardSequenceNumber()!=after||!Owner(Win.GetClipboardOwner(),pid))
+                            throw new InvalidOperationException("剪贴板已变化，已停止取件。");
+                        if(temp[0].Source==null&&temp[0].Name.StartsWith("剪贴板副本-",StringComparison.Ordinal))bitmap=temp[0];
                         else chosen=temp[0];
                         break;
                     }
@@ -157,6 +163,38 @@ namespace SuiFu {
                 popup=null;
             }
             bool pdf=!item.image&&!item.video&&item.name!=null&&Formats.Extension(item.name)=="pdf";
+            if(result.DirectCopy){
+                if(popup!=null){
+                    Dismiss(popup);
+                    if(!Back())throw new InvalidOperationException("微信菜单没有关闭或聊天位置已改变。");
+                }
+                if(chosen==null||chosen.Source==null){
+                    // The first Copy can return only a bitmap while WeChat
+                    // prepares its local image. Retry just this confirmed
+                    // card once, never a mismatching file or an old clipboard.
+                    var seq=Win.GetClipboardSequenceNumber();
+                    if(allowPhotoRetry&&item.image&&invoked&&seq!=before&&result.ExpectedClipboard==seq&&
+                       Owner(Win.GetClipboardOwner(),pid)&&FilesIn.NoFileDrop(pid,seq)){
+                        Pause(125);Guard();
+                        var current=Win.Capture(area);
+                        if(!walk.Check(current))throw new InvalidOperationException("当前聊天已离开截图位置。");
+                        Take(hit,frame,false);
+                        return;
+                    }
+                    item.issue=item.image?"未取得图片文件，请先在微信查看原图":pdf?"PDF 未取到，请重新下载":"微信未提供可复制的文件";
+                    return;
+                }
+                if(!item.image&&!item.video){
+                    if(rendered?!VisualCards.MatchesLabel(chosen.Name,item.name):
+                       !String.Equals(chosen.Name,item.name,StringComparison.OrdinalIgnoreCase)){
+                        item.issue="文件名与消息卡片不符";return;
+                    }
+                    item.name=chosen.Name;
+                }
+                Guard();
+                Attach(item,chosen,"复制");
+                return;
+            }
             Asset saved=null;bool saving=false;
             if(allowSave&&(chosen==null||pdf||item.image)){
                 // Use the same verified card again. Opening a different popup
@@ -167,7 +205,7 @@ namespace SuiFu {
                     else Dismiss(popup);
                 }
             }else if(popup!=null)Dismiss(popup);
-            if(!Back(saving))throw new InvalidOperationException("未回到同一处消息，已停止取件。");
+            if((popup!=null||saving)&&!Back(saving))throw new InvalidOperationException("未回到同一处消息，已停止取件。");
             if(item.image&&(saved!=null||chosen!=null)){
                 string issue;
                 chosen=PhotoProof.Choose(chosen,saved,item.bounds,out issue);
@@ -198,12 +236,15 @@ namespace SuiFu {
             }
             if(rendered&&item.image){
                 bool matches=false;
-                CheckRenderedPhoto(hit,frame,chosen,ref matches);
+                CheckRenderedPhoto(hit,chosen,ref matches);
                 if(!matches){item.issue="取得的图片和消息画面无法核对";return;}
             }else if(rendered){
                 if(!VisualCards.MatchesLabel(chosen.Name,item.name)){item.issue="文件名与消息卡片不符";return;}
                 item.name=chosen.Name;
             }
+            Attach(item,chosen,method);
+        }
+        void Attach(AttachmentRow item,Asset chosen,string method){
             FilesIn.Append(result.Files,chosen,file=>{
                 result.Link(file,item.bounds);
                 item.asset=file;item.method=method;

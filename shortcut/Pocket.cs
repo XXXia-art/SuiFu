@@ -4,12 +4,13 @@ using System.Security.Cryptography;
 using System.Linq;
 
 namespace SuiFu {
-    // Only labels, exact Outbox paths and digests survive the handoff. No
+    // Only labels, exact file paths and digests survive the handoff. No
     // clipboard inspection, directory scan, shell thumbnailer or photo decode.
     internal sealed class PocketBatch {
         readonly string[] paths;
         readonly long[] lengths;
         readonly byte[][] hashes;
+        readonly LocalAttachment[] sources;
         readonly int[] references;
         readonly string home;
         bool confirmed;
@@ -57,8 +58,9 @@ namespace SuiFu {
             home=job.Home;
             references=job.ReferenceSlots();
             paths=(string[])saved.Clone();
-            lengths=job.Files.Select(f=>f.Bytes.LongLength).ToArray();
-            using(var sha=SHA256.Create())hashes=job.Files.Select(f=>sha.ComputeHash(f.Bytes)).ToArray();
+            sources=job.Files.Select(f=>f.Source).ToArray();
+            lengths=job.Files.Select(f=>f.Source==null?f.Bytes.LongLength:f.Source.Length).ToArray();
+            using(var sha=SHA256.Create())hashes=job.Files.Select(f=>f.Source==null?sha.ComputeHash(f.Bytes):null).ToArray();
         }
         public static PocketBatch Prepare(Delivery job,string[] saved){
             if((!job.Complete&&!job.NeedsReference)||!job.SavedExactly(saved))return null;
@@ -99,7 +101,7 @@ namespace SuiFu {
         internal sealed class Lease:IDisposable {
             readonly FileStream[] handles;
             internal Lease(int count){handles=new FileStream[count];}
-            internal Stream Open(int i,string path){
+            internal FileStream Open(int i,string path){
                 return handles[i]=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read,65536,FileOptions.SequentialScan);
             }
             public void Dispose(){foreach(var file in handles)file?.Dispose();}
@@ -111,9 +113,14 @@ namespace SuiFu {
                     for(int i=0;i<Count;i++){
                         var fi=new FileInfo(paths[i]);
                         if(!fi.Exists||fi.Length!=lengths[i]||
-                           ((fi.Attributes|fi.Directory.Attributes)&FileAttributes.ReparsePoint)!=0)
+                           (fi.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)
                             return null;
-                        if(!sha.ComputeHash(lease.Open(i,paths[i])).SequenceEqual(hashes[i]))return null;
+                        for(var dir=fi.Directory;dir!=null;dir=dir.Parent)
+                            if((dir.Attributes&FileAttributes.ReparsePoint)!=0)return null;
+                        var file=lease.Open(i,paths[i]);
+                        if(sources[i]!=null){
+                            if(!sources[i].Matches(file))return null;
+                        }else if(!sha.ComputeHash(file).SequenceEqual(hashes[i]))return null;
                     }
                 }
                 var valid=lease;lease=null;return valid;

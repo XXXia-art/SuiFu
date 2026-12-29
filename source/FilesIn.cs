@@ -15,6 +15,7 @@ namespace SuiFu {
         [DllImport("user32.dll")]static extern bool OpenClipboard(IntPtr h);
         [DllImport("user32.dll")]static extern bool CloseClipboard();
         [DllImport("user32.dll")]static extern IntPtr GetClipboardData(uint format);
+        [DllImport("user32.dll")]static extern bool IsClipboardFormatAvailable(uint format);
         [DllImport("shell32.dll",CharSet=CharSet.Unicode)]static extern uint DragQueryFile(IntPtr hd,uint idx,StringBuilder buffer,uint len);
         // Explicit bulk capture only. Read CF_HDROP once. Text, HTML, and
         // other clipboard formats are intentionally left untouched.
@@ -51,6 +52,15 @@ namespace SuiFu {
                 return paths.ToArray();
             }finally{CloseClipboard();}
         }
+        // A bitmap-only reply can be transient. Never treat an invalid or
+        // mismatched path, multiple paths or a busy clipboard as that reply.
+        internal static bool NoFileDrop(uint pid,uint expected){
+            if(pid==0||!OpenClipboard(IntPtr.Zero))return false;
+            try{
+                return Win.GetClipboardSequenceNumber()==expected&&Win.Pid(Win.GetClipboardOwner())==pid&&
+                       !IsClipboardFormatAvailable(15);
+            }finally{CloseClipboard();}
+        }
         public static Asset ReadLocal(string path) {
             if(path==null || path.Length<4 || path.Length>255 || path[1]!=':' || path[2]!='\\' || !Char.IsLetter(path[0]))return null;
             var fi=new FileInfo(path);
@@ -67,7 +77,7 @@ namespace SuiFu {
             return null;
         }
         public static int FromClipboard(List<Asset> list,uint pid, uint seq, bool image,string expectedName, bool manual,
-                                        Action<Asset> link=null,bool fromOcr=false) {
+                                        Action<Asset> link=null,bool fromOcr=false,bool filesOnly=false,bool video=false) {
             string[] paths=Paths(pid,seq);
             if(paths==null)return 0;
             int n=0;
@@ -75,16 +85,16 @@ namespace SuiFu {
                 try{
                     if(!manual){
                         var name=Path.GetFileName(path);
-                        if(image?!Asset.IsImage(name):fromOcr?!VisualCards.MatchesLabel(name,expectedName):
+                        if(video?!Formats.Video(name):image?!Asset.IsImage(name):fromOcr?!VisualCards.MatchesLabel(name,expectedName):
                             !String.Equals(name,expectedName,StringComparison.OrdinalIgnoreCase))continue;
                     }
-                    var a=ReadLocal(path);
+                    var a=filesOnly?LocalAttachment.Capture(path):ReadLocal(path);
                     if(a!=null)n+=Append(list,a,link);
                 }catch{}
             }
             // A pasted bitmap is not a source file. Keep it separately labelled,
             // never present it as an original or preselect it without review.
-            if(paths.Length==0 && (manual||image) && Win.GetClipboardSequenceNumber()==seq && (pid==0||Win.Pid(Win.GetClipboardOwner())==pid)){
+            if(!filesOnly && paths.Length==0 && (manual||image) && Win.GetClipboardSequenceNumber()==seq && (pid==0||Win.Pid(Win.GetClipboardOwner())==pid)){
                 try{
                     if(Clipboard.ContainsImage()){
                         using(Image im=Clipboard.GetImage()){

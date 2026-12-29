@@ -29,7 +29,12 @@ namespace SuiFu {
         public static DateTime UtcNow=DateTime.UtcNow;
         public static readonly HashSet<int> KeysHeld=new();
         public static int[] Written;
-        public static bool RegisterHotKey(IntPtr h,int id,uint m,uint k)=>KeysHeld.Add(id);
+        public static (uint mods,uint key) Shortcut;
+        public static bool RegisterHotKey(IntPtr h,int id,uint m,uint k){
+            if(!KeysHeld.Add(id))return false;
+            if(id==414||id==416)Shortcut=(m,k);
+            return true;
+        }
         public static void UnregisterHotKey(IntPtr h,int id)=>KeysHeld.Remove(id);
         public static void StartWorker(Thread worker)=>worker.Start();
         public static void DwmFlush(){}
@@ -56,7 +61,10 @@ namespace SuiFu {
     sealed class LineOverlay:IDisposable{
         public static LineOverlay Current;
         public static bool Visible;
-        public bool ReceivingInput{get;set;}
+        public bool HoldingButton{get;set;}
+        public bool ReceivingInput(IntPtr foreground){
+            return HoldingButton||Visible&&(foreground==(IntPtr)501||foreground==(IntPtr)502||foreground==(IntPtr)503);
+        }
         public event Action<int> Confirm;
         public event Action Cancel;
         public event Action<int> ScrollChat;
@@ -113,15 +121,61 @@ static class LineSessionTests {
             for(int i=0;i<40;i++)System.Windows.Forms.Timer.Pulse();
             Must(picker.Reads<=2,"idle flash");
             int before=picker.Reads;
-            picker.ReceivingInput=true;Win.at=177;Win.Refresh();System.Windows.Forms.Timer.Pulse();
+            picker.HoldingButton=true;Win.at=177;Win.Refresh();System.Windows.Forms.Timer.Pulse();
             Must(picker.Reads==before&&LineOverlay.Visible,"picker hidden during a pointer gesture");
-            picker.ReceivingInput=false;System.Windows.Forms.Timer.Pulse();
+            picker.HoldingButton=false;System.Windows.Forms.Timer.Pulse();
             Must(picker.Reads==3,"unrouted scroll ignored");
             picker.Pick(235);
             for(int i=0;i<4;i++)System.Windows.Forms.Timer.Pulse();
             GetResult(capture);CheckRange(25,412);
         }
         Console.WriteLine("PASS no pre-mark capture, no idle guide flicker in 40 ticks, native scroll wakeup and refreshed reusable buffers.");
+        using(var session=Begin(0,false)){
+            var work=session.Run();var picker=LineOverlay.Current;
+            picker.Pick(50);
+            int reads=picker.Reads;
+            Win.front=503;
+            picker.Wheel(-120);
+            Win.front=0;
+            System.Windows.Forms.Timer.Pulse();
+            Must(!work.IsCompleted&&Win.at==0&&picker.Reads==reads,"action during activation");
+            Win.front=1;
+            System.Windows.Forms.Timer.Pulse();
+            Must(LineOverlay.Visible&&Win.at==177,"wheel lost after guide focus");
+            for(int i=0;i<5;i++)System.Windows.Forms.Timer.Pulse();
+            picker.Pick(130);
+            GetResult(work);CheckRange(50,307);
+        }
+        using(var session=Begin(0,false)){
+            var work=session.Run();var picker=LineOverlay.Current;
+            picker.Pick(50);
+            int reads=picker.Reads;
+            foreach(int guide in new[]{501,502,503}){
+                Win.front=guide;
+                System.Windows.Forms.Timer.Pulse();
+                Must(!work.IsCompleted&&picker.Reads==reads&&LineOverlay.Visible,"own guide cancelled selection or captured pixels");
+            }
+            Win.front=1;
+            picker.Pick(226);
+            GetResult(work);CheckRange(50,226);
+        }
+        using(var session=Begin(0,false)){
+            var work=session.Run();var picker=LineOverlay.Current;
+            picker.Pick(50);Win.front=502;System.Windows.Forms.Timer.Pulse();
+            Win.front=7;System.Windows.Forms.Timer.Pulse();
+            Must(work.IsFaulted&&Win.Written==null&&!LineOverlay.Visible,"foreign window treated as guide");
+            Win.front=1;
+        }
+        Console.WriteLine("PASS focus on either guide defers acquisition, genuine window change still cancels.");
+        using(var session=Begin(0,false)){
+            var work=session.Run();var picker=LineOverlay.Current;
+            picker.Pick(50);Win.front=0;picker.Wheel(-120);
+            Win.front=7;
+            System.Windows.Forms.Timer.Pulse();
+            Must(work.IsFaulted&&Win.at==0,"queued wheel leaked to another window");
+            Win.front=1;
+        }
+        Console.WriteLine("PASS wheel retained across guide activation, no capture during null foreground, focus switch abort.");
         using(var session=Begin(0)){
             var capture=session.Run();var picker=LineOverlay.Current;
             Must(Win.KeysHeld.SetEquals(new[]{411}),"F8 or F6 was captured in line mode");

@@ -7,7 +7,7 @@
 <p align="center"><strong>嘿，chatgpt，chatgpt，帮我和客户对接一下</strong></p>
 
 <p align="center">
-  <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>L</kbd><br>
+  <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>Q</kbd><br>
   在微信里点两处，长图和附件一起复制。
 </p>
 
@@ -25,5 +25,5 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XXXia-art/SuiFu/raw/c795f5c3a2b98efa62a0db23cea0db802908b35f/v0.9.2.2/SuiFu-0.9.2.2-Windows-x64.zip" title="下载随附 0.9.2.2，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.2.2 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/blob/c795f5c3a2b98efa62a0db23cea0db802908b35f/v0.9.2.2/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/v0.9.2.2/docs/settings-motion.mp4" title="预览设置卡片开合与开关切换">设置动效</a> · <a href="docs/guide.md">指南</a>
+  <a href="https://github.com/XXXia-art/SuiFu/raw/83f286edc646602fdbc9bc9b5262149aa8a78d4b/v0.9.2.5/SuiFu-0.9.2.5-Windows-x64.zip" title="下载随附 0.9.2.5，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.2.5 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/blob/83f286edc646602fdbc9bc9b5262149aa8a78d4b/v0.9.2.5/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/settings-motion.mp4" title="预览设置卡片开合与开关切换">设置动效</a> · <a href="docs/guide.md">指南</a>
 </p>

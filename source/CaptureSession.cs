@@ -32,14 +32,15 @@ namespace SuiFu {
         DateTime lastMotion=DateTime.MinValue;
         bool lineCommitted,cancelledByUser;
         int queuedWheel;
-        bool awaitingFrame;
+        bool awaitingFrame,resumeWheel;
+        int noForeground;
         const int MotionInterval=24,QuietInterval=135,SettleMs=96;
         int? pendingLine;
         readonly uint pid;
         readonly Outcome result=new Outcome();
         readonly CancellationTokenSource stop=new CancellationTokenSource();
         readonly TaskCompletionSource<Outcome> finished=new TaskCompletionSource<Outcome>();
-        readonly bool requested,skipProvider;
+        readonly bool requested,skipProvider,directCopy;
         readonly SelectionBatch selected;
         uint clipboardBefore;
         int blocked;
@@ -49,8 +50,8 @@ namespace SuiFu {
         string msg="";
         DateTime msgUntil=DateTime.MinValue;
         public CaptureSession(Control owner,Rectangle area,bool autoRequested,SelectionBatch selection=null,IntPtr chat=default(IntPtr),
-                              Func<ICaptureMeter> toolbar=null,uint? initialClipboard=null,bool providerStalled=false){
-            host=owner;this.area=area;
+                              Func<ICaptureMeter> toolbar=null,uint? initialClipboard=null,bool providerStalled=false,bool directCopy=false){
+            host=owner;this.area=area;this.directCopy=directCopy;
             middle=new Point(area.X+area.Width/2,area.Y+area.Height/2);
             target=Win.Root(middle);pid=Win.Pid(target);
             bool lineMode=chat!=IntPtr.Zero;
@@ -167,11 +168,18 @@ namespace SuiFu {
         // between two observations, so a fast burst cannot skip a whole page.
         void Wheel(int delta){
             if(ended||reading||pendingLine.HasValue||delta==0)return;
+            // Some input clients activate the guide before delivering a wheel
+            // event. Release only our own guide. Win.Scroll still requires
+            // the original WeChat window to have regained the foreground.
             if(queuedWheel!=0&&Math.Sign(queuedWheel)!=Math.Sign(delta))queuedWheel=0;
             queuedWheel=Math.Max(-960,Math.Min(960,queuedWheel+delta));
             lastMotion=Win.UtcNow;
             picker.Coasting(true);
-            if(!awaitingFrame||lines==null)Forward();
+            var foreground=Win.GetForegroundWindow();
+            if(picker.ReceivingInput(foreground)||foreground==IntPtr.Zero){
+                resumeWheel=true;
+                picker.Hide();
+            }else if(!awaitingFrame||lines==null)Forward();
             if(!ended&&timer.Interval!=MotionInterval)timer.Interval=MotionInterval;
         }
         void Forward(){
@@ -184,10 +192,21 @@ namespace SuiFu {
             lastMotion=Win.UtcNow;
         }
         void LineTick(){
-            if(picker.ReceivingInput)return;
             try{
-                if(Win.GetForegroundWindow()!=target||Win.Pid(target)!=pid||!SameGeometry()){
+                var foreground=Win.GetForegroundWindow();
+                if(picker.ReceivingInput(foreground))return;
+                // Windows briefly reports a null foreground during activation.
+                // Do not read pixels or relay input in that interval.
+                if(foreground==IntPtr.Zero&&noForeground++<3)return;
+                noForeground=0;
+                if(foreground!=target||Win.Pid(target)!=pid||!SameGeometry()){
                     AbortLines("已离开原微信窗口或窗口已移动，本次选择已取消。");return;
+                }
+                if(resumeWheel){
+                    resumeWheel=false;
+                    EnsurePane();
+                    picker.Present(lines,uncertain);
+                    if(!awaitingFrame||lines==null){Forward();return;}
                 }
                 if(pendingLine.HasValue&&(Win.UtcNow-lastMotion).TotalMilliseconds<SettleMs)return;
                 // Before the first mark we have nothing to stitch. Native
@@ -288,7 +307,7 @@ namespace SuiFu {
                             if(!ended&&reading)meter.UpdateInfo(text,false);
                         }));
                     });
-                    ui.Collect();
+                    ui.Collect(skipProvider&&ChatPane.LookupActive);
                     done.TrySetResult("");
                 }catch(OperationCanceledException){done.TrySetResult("已停止取件，保留已取得的材料。");}
                 catch(InvalidOperationException e){done.TrySetResult(e.Message.Length<70?e.Message:"当前微信窗口未提供可用的附件菜单。");}
@@ -327,19 +346,16 @@ namespace SuiFu {
                 int[] pixels=stack.Finish();
                 int[] crop=range.Crop(pixels,stack.Width);
                 byte[] bytes=Win.Png(stack.Width,range.Height,crop);
-                if(bytes.Length>Formats.ImagesMax)throw new InvalidOperationException("长图超过 20 MB，请分段截取。");
+                if(!directCopy&&bytes.Length>Formats.ImagesMax)throw new InvalidOperationException("长图超过 20 MB，请分段截取。");
                 Outcome export=result;
                 if(selected!=null){
                     var reason=selected.Check(result,target,Win.Pid(target),Win.GetClipboardSequenceNumber(),WeChatMenu.IsWeChat(target));
                     if(reason.Length>0)reasons.Add(reason);
                     export.CheckedAll=reasons.Count==0;
-                }else if(requested&&skipProvider&&ChatPane.LookupActive&&!uncertain&&WeChatMenu.IsWeChat(target)){
-                    export.ExpectedClipboard=clipboardBefore;
-                    export.NoProvider=true;export.AllowScreenshotOnly=true;
                 }else if(requested&&WeChatMenu.IsWeChat(target)&&!uncertain){
                     meter?.Retrieving();
                     Collecting?.Invoke();
-                    var working=new Outcome{AllowScreenshotOnly=meter==null&&picker!=null};
+                    var working=new Outcome{AllowScreenshotOnly=meter==null&&picker!=null,DirectCopy=directCopy};
                     working.Files.AddRange(result.Files);
                     string status=await Collect(working,pixels);
                     if(status==null)reasons.Add("微信取件超时，已保留聊天截图和手动补入的文件。");

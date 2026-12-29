@@ -5,6 +5,19 @@ using System.Drawing;
 namespace SuiFu {
     internal static partial class FilesIn {
         internal static int Append(List<Asset> list,Asset item,Action<Asset> link){
+            if(item.Source!=null){
+                if(list.Any(f=>f.Source==null))return 0;
+                var prior=list.FirstOrDefault(f=>String.Equals(f.Source.FullPath,item.Source.FullPath,StringComparison.OrdinalIgnoreCase));
+                if(prior!=null){
+                    if(prior.Source.Same(item.Source))link?.Invoke(prior);
+                    return 0;
+                }
+                if(list.Count>=Formats.CountMax)return 0;
+                list.Add(item);
+                link?.Invoke(item);
+                return 1;
+            }
+            if(list.Any(f=>f.Source!=null))return 0;
             if(!Asset.SafeName(item.Name)||!Asset.Valid(item.Name,item.Bytes))return 0;
             var previous=list.FirstOrDefault(f=>(String.Equals(f.Name,item.Name,StringComparison.OrdinalIgnoreCase)||Asset.IsImage(f.Name)&&Asset.IsImage(item.Name))&&f.Bytes.Length==item.Bytes.Length&&f.Bytes.SequenceEqual(item.Bytes));
             if(previous!=null){if(link!=null)link(previous);return 0;}
@@ -21,6 +34,8 @@ namespace SuiFu {
         // Only the shortcut path may offer a clearly labelled screenshot
         // when no attachment provider responds and no operation was attempted.
         public bool AllowScreenshotOnly,NoProvider;
+        // The hotkey workflow can use only files copied by this WeChat session.
+        public bool DirectCopy;
         public bool CheckedAll,LineMode;
         public uint ClipboardEnd;
         // May advance only for an explicit WeChat copy from this capture.

@@ -64,6 +64,35 @@ namespace SuiFu {
                 return new Frame(b.Width,b.Height,data);
             }
         }
+        [DllImport("user32.dll")]static extern bool PrintWindow(IntPtr hwnd,IntPtr dc,uint flags);
+        [DllImport("gdi32.dll")]static extern int IntersectClipRect(IntPtr dc,int left,int top,int right,int bottom);
+        // WeChat paints in client coordinates. Keep that origin, restrict the
+        // drawing region to a previously identified card, and copy out only
+        // its pixels. This runs on the time-limited retrieval worker.
+        internal static int[] ClientPatch(IntPtr hwnd,Rectangle rect){
+            const uint ClientOnly=1,RenderFullContent=2;
+            var client=ClientArea(hwnd);
+            if(hwnd!=GetForegroundWindow()||!client.Contains(rect)||rect.Width<18||rect.Height<18||
+               (long)client.Width*client.Height>40000000||!ValidTarget(rect,hwnd))return null;
+            rect.Offset(-client.Left,-client.Top);
+            using(var surface=new Bitmap(client.Width,client.Height,PixelFormat.Format32bppRgb)){
+                using(var g=Graphics.FromImage(surface)){
+                    var dc=g.GetHdc();
+                    try{
+                        if(IntersectClipRect(dc,rect.Left,rect.Top,rect.Right,rect.Bottom)<=1||
+                           !PrintWindow(hwnd,dc,ClientOnly|RenderFullContent))return null;
+                    }finally{g.ReleaseHdc(dc);}
+                }
+                if(GetForegroundWindow()!=hwnd||ClientArea(hwnd)!=client)return null;
+                var data=new int[rect.Width*rect.Height];
+                var bits=surface.LockBits(rect,ImageLockMode.ReadOnly,PixelFormat.Format32bppRgb);
+                try{
+                    for(int y=0;y<rect.Height;y++)
+                        Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),data,y*rect.Width,rect.Width);
+                }finally{surface.UnlockBits(bits);}
+                return data;
+            }
+        }
         [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,uint msg,IntPtr arg,IntPtr pos);
         public static bool Scroll(IntPtr window,IntPtr child,Point point,int delta){
             if(GetForegroundWindow()!=window||child==IntPtr.Zero||!IsWindow(child)||

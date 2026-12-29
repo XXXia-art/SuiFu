@@ -46,14 +46,14 @@ static class NativeTests {
         Block("IEND",Array.Empty<byte>());return file.ToArray();
     }
     static string temp;
-    static Outcome Choose(int first,int end,string scenario="ok",bool busyCancel=false,bool changed=false){
+    static Outcome Choose(int first,int end,string scenario="ok",bool busyCancel=false,bool changed=false,bool direct=false){
         Win.front=1;Win.at=first>end?Win.h-Win.view:0;Win.scenario=scenario;
         Win.Refresh();Win.saved.Clear();Win.copied.Clear();
         Meter.Current=null;
         int collecting=0;
         uint before=Win.seq;
         var pane=new Rectangle(0,0,Win.w,Win.view);
-        using var session=new CaptureSession(new Control(),pane,true,null,new IntPtr(1),null,before);
+        using var session=new CaptureSession(new Control(),pane,true,null,new IntPtr(1),null,before,directCopy:direct);
         session.Collecting+=()=>{
             collecting++;
             if(busyCancel)session.Handle(false);
@@ -150,6 +150,7 @@ static class NativeTests {
         temp=Path.Combine("build","quiet-checks",Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temp);
         PocketTests.Run();
+        DirectPathTests.Run(variant=>Choose(482,1176,variant,direct:true));
         CheckReferences();
         StorageTests.Run((variant)=>Choose(482,1176,variant),temp);
         var down=Choose(482,1176);

@@ -81,10 +81,15 @@ namespace SuiFu {
             var data=File.ReadAllBytes(path);
             return Formats.Valid(Path.GetFileName(path),data)?new Asset(Path.GetFileName(path),data):null;
         }
-        public static int FromClipboard(List<Asset> list,uint pid,uint seq,bool image,string name,bool manual,Action<Asset> link=null,bool fromOcr=false){
-            if(seq!=Win.seq||pid!=10||manual||Win.clip==null)throw new Exception("wrong clipboard owner or sequence");
-            if(image?!Formats.Picture(Win.clip.Name):fromOcr?!VisualCards.MatchesLabel(Win.clip.Name,name):name!=Win.clip.Name)return 0;
-            return Append(list,Win.clip,link);
+        internal static bool NoFileDrop(uint pid,uint seq)=>pid==10&&seq==Win.seq&&Win.clipPath==null;
+        public static int FromClipboard(List<Asset> list,uint pid,uint seq,bool image,string name,bool manual,Action<Asset> link=null,bool fromOcr=false,
+                                        bool filesOnly=false,bool video=false){
+            if(seq!=Win.seq||pid!=10||manual)throw new Exception("wrong clipboard owner or sequence");
+            var file=Win.clipPath==null?(filesOnly?null:Win.clip):
+                filesOnly?LocalAttachment.Capture(Win.clipPath):ReadLocal(Win.clipPath);
+            if(file==null)return 0;
+            if(video?!Formats.Video(file.Name):image?!Formats.Picture(file.Name):fromOcr?!VisualCards.MatchesLabel(file.Name,name):name!=file.Name)return 0;
+            return Append(list,file,link);
         }
     }
     sealed partial class WeChatMenu {
@@ -112,9 +117,11 @@ namespace SuiFu {
         public static string scenario;
         public static int[] px;
         public static Asset clip;
+        public static string clipPath;
         public static int front;
         public static AutomationElement Desktop,Chat;
         public static List<string> saved=new(),copied=new();
+        public static int saveDialogs;
         // Optional private disk fixture. These paths are supplied only through
         // the simulated WeChat menu, never by an application directory search.
         public static Func<string,bool,string> StorageFile;
@@ -151,6 +158,16 @@ namespace SuiFu {
                     if(item.Name=="图片")item.Name="[图片]";
                 }
             }
+            if(scenario=="wrapped-zip"||scenario=="wrapped-stl"){
+                if(scenario=="wrapped-zip"){
+                    row("ChatBubbleItemView",80,658,268,110,"文件\n工程_完整\n包.zip\n164.0M","工程_完整包.zip");
+                    row("ChatImageItemView",80,845,231,150,"图片","效果图.png");
+                }else{
+                    row("ChatFileItemView",80,658,268,110,"文件\n外壳_\n01.stl\n25.0M","外壳_01.stl");
+                    row("ChatFileItemView",80,845,268,110,"文件\n外壳_01_\n总装_mm.stl\n25.0M","外壳_01_总装_mm.stl");
+                }
+                return;
+            }
             row("ChatTextItemView",80,52,301,50,"[文件] 不要打包.pdf","");
             row("ChatTextItemView",80,522,354,45,"等一下，刚才发的是旧图，那张作废。","");
             row("ChatTextItemView",80,583,345,45,"下面这张才是最终版，中间改成长槽了。","");
@@ -165,6 +182,7 @@ namespace SuiFu {
             front=1;Desktop.Children.RemoveAll(x=>x!=Chat);
         }
         static void Save(AutomationElement row){
+            saveDialogs++;
             Close();front=3;
             var dialog=Desktop.Add(new AutomationElement{ClassName="#32770",NativeWindowHandle=3,Name="保存"});
             var value=new ValuePattern{Value=scenario=="mismatch"?"其他项目.pdf":row.File};
@@ -202,7 +220,8 @@ namespace SuiFu {
             bool picture=Formats.Picture(hit.File);
             if(hit.File!="验收要求.pdf"||scenario!="save-only"&&scenario!="mismatch")option("复制",()=>{
                 copied.Add(hit.File);
-                clip=StorageFile!=null?FilesIn.ReadLocal(StorageFile(hit.File,false)):
+                clipPath=StorageFile?.Invoke(hit.File,false);
+                clip=clipPath!=null?null:
                     new Asset(picture?"剪贴板副本-01.png":hit.File,File.ReadAllBytes("web/media/"+hit.File));
                 seq++;Close();
             });

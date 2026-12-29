@@ -58,6 +58,38 @@ namespace SuiFu {
         public bool Check(Frame frame){
             return SamePixels(frame,At,new Rectangle(0,0,w,view));
         }
+        // This test only authorises an extra check. It must never grant
+        // permission to act on a card without an exact RGB match.
+        internal bool ChangedNearPointer(Frame frame,Rectangle box,Point cursor,int pad){
+            if(!Within(box)||box.Top<0||box.Bottom>view||frame.Width!=w||frame.Height!=view||
+               pad<1||pad>256||box.Contains(cursor)||!Rectangle.Inflate(box,pad,pad).Contains(cursor))return false;
+            bool changed=false;
+            for(int y=box.Top;y<box.Bottom;y++)
+                for(int x=box.Left;x<box.Right;x++){
+                    int a=frame.Pixels[y*w+x],b=pixels[(y+At)*w+x];
+                    if(Math.Abs((a&255)-(b&255))<=25&&Math.Abs((a>>8&255)-(b>>8&255))<=25&&
+                       Math.Abs((a>>16&255)-(b>>16&255))<=25)continue;
+                    if(Math.Abs(x-cursor.X)>pad||Math.Abs(y-cursor.Y)>pad)return false;
+                    changed=true;
+                }
+            return changed;
+        }
+        internal int[] Patch(Rectangle box){
+            if(!Within(box)||box.Top<0||box.Bottom>view)throw new InvalidOperationException("卡片超出选区。");
+            var patch=new int[box.Width*box.Height];
+            for(int y=0;y<box.Height;y++)
+                Array.Copy(pixels,(At+box.Top+y)*w+box.Left,patch,y*box.Width,box.Width);
+            return patch;
+        }
+        internal bool PatchMatches(Rectangle box,int[] patch){
+            if(!Within(box)||box.Top<0||box.Bottom>view||patch==null||patch.Length!=box.Width*box.Height)return false;
+            for(int y=0;y<box.Height;y++){
+                int offset=(At+box.Top+y)*w+box.Left;
+                for(int x=0;x<box.Width;x++)
+                    if(((patch[y*box.Width+x]^pixels[offset+x])&0xffffff)!=0)return false;
+            }
+            return true;
+        }
         public void Visit(){
             TopSeen|=At<=Span.Top;EndSeen|=At+view>=Span.Bottom;Pages++;
             if(TopSeen)Direction=1;

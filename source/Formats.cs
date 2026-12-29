@@ -63,6 +63,8 @@ namespace SuiFu {
         }
         static readonly Regex fileName=new Regex(@"^(?<name>[^\\/:*?""<>|\r\n]{1,140}\.[\p{L}0-9]{1,12})(?:$|\s+\d+(?:[.,]\d+)?\s*(?:B|[KMG]B)\b|\s*\|)",RegexOptions.IgnoreCase);
         static readonly Regex cardHeader=new Regex(@"(?i)^\[?(?:文件|檔案|File)\]?[ \t]*\r?\n");
+        static readonly Regex sizeLine=new Regex(@"^\s*\d{1,12}(?:[.,]\d{1,3})?\s*(?:B|[KMGT](?:i?B)?)\s*$",RegexOptions.IgnoreCase);
+        internal static bool SizeLine(string text){return sizeLine.IsMatch(text);}
         internal static bool FileCard(string text){return cardHeader.IsMatch(text);}
         public static bool Describe(string cls,string text,out bool image,out string name){
             name=null;image=cls=="mmui::ChatImageItemView";
@@ -72,9 +74,18 @@ namespace SuiFu {
             if(imgTag.IsMatch(text)){image=true;return true;}
             var m=fileTag.Match(text);
             if(!m.Success&&cls!="mmui::ChatFileItemView")return new[]{"文件","檔案","File"}.Contains(text,StringComparer.OrdinalIgnoreCase);
-            string first=text.Substring(m.Success?m.Index+m.Length:0).Split('\r','\n')[0].Trim();
-            var n=fileName.Match(first);
-            if(n.Success){string s=n.Groups["name"].Value.Trim();if(Asset.SafeName(s))name=s;}
+            string title="";
+            foreach(var part in text.Substring(m.Success?m.Index+m.Length:0).Split('\r','\n')){
+                var line=part.Trim();
+                if(SizeLine(line))break;
+                title+=line;
+                if(title.Length>180||title.Contains("…")||title.Contains("..."))break;
+                var n=fileName.Match(title);
+                if(!n.Success)continue;
+                string s=n.Groups["name"].Value.Trim();
+                if(Asset.SafeName(s))name=s;
+                break;
+            }
             return true; // a missing/unsupported name is tracked, never guessed
         }
     }

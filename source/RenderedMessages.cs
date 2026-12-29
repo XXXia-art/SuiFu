@@ -25,6 +25,36 @@ namespace SuiFu {
             Win.Fill(image,pixels);
             return image;
         }
+        // An animation may briefly cross a card after the second click. Each
+        // retry must match the original selection, never the preceding retry.
+        bool ConfirmCard(Frame frame,Rectangle box){
+            if(!walk.Within(box)||!walk.Check(frame))return false;
+            if(walk.SamePixels(frame,walk.At,box))return true;
+            for(int i=0;i<3;i++){
+                Pause(75);Guard();
+                frame=Win.Capture(area);
+                Guard();
+                if(!walk.Check(frame))return false;
+                if(walk.SamePixels(frame,walk.At,box))return true;
+            }
+            // A persistent pointer highlight can cover one edge. The client
+            // repaint is proof only, never a source of targets or exports.
+            var point=System.Windows.Forms.Cursor.Position;
+            point.Offset(-area.X,-area.Y);
+            if(!walk.ChangedNearPointer(frame,box,point,(int)Math.Ceiling(52*Win.ScaleAt(area))))return false;
+            var rect=box;rect.Offset(area.Location);
+            if(!Win.ValidTarget(rect,target))return false;
+            var data=Win.ClientPatch(target,rect);
+            Guard();
+            bool same=walk.PatchMatches(box,data);
+            Note("card repaint matched="+same);
+            return same&&Win.ValidTarget(rect,target)&&walk.Check(Win.Capture(area));
+        }
+        Bitmap SelectedCard(Rectangle box){
+            var image=new Bitmap(box.Width,box.Height);
+            try{Win.Fill(image,walk.Patch(box));return image;}
+            catch{image.Dispose();throw;}
+        }
         partial void ScanRendered(Frame frame,List<TargetRow> hits,ref bool handled) {
             if(cards==null){
                 cards=walk.FindCards(Win.ScaleAt(area));
@@ -45,7 +75,7 @@ namespace SuiFu {
                 var box=card.Box;
                 box.Offset(0,walk.Span.Top-walk.At);
                 if(box.Top<0||box.Bottom>frame.Height)continue;
-                if(!walk.Within(box)||!walk.SamePixels(frame,walk.At,box))
+                if(!ConfirmCard(frame,box))
                     throw new InvalidOperationException("微信卡片与所选画面不一致。");
                 string name=null;
                 if(card.File){
@@ -53,18 +83,20 @@ namespace SuiFu {
                     // just-confirmed menu, never from a name shown in chat.
                     var label=new Rectangle(box.X+3,box.Y+2,box.Width*74/100,box.Height-4);
                     try{
-                        using(var image=Crop(frame,label)){
+                        using(var image=SelectedCard(label)){
                             // Windows OCR may turn the extension separator into
                             // a middle dot at one zoom. Require an actual file
-                            // suffix and reject conflicting readings.
-                            var names=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                            // suffix. A single noisy zoom cannot veto two
+                            // identical full readings or override a tie.
+                            var names=new List<string>();
                             foreach(int zoom in new[]{1,2,3}){
                                 token.ThrowIfCancellationRequested();
                                 if(image.Width*zoom>3500||image.Height*zoom>3500)break;
-                                var candidate=VisualCards.Filename(ScreenText.Read(image,zoom).Select(l=>l.Text));
+                                var candidate=VisualCards.Filename(ScreenText.Read(image,zoom)
+                                    .OrderBy(l=>l.Bounds.Top).ThenBy(l=>l.Bounds.Left).Select(l=>l.Text));
                                 if(candidate!=null)names.Add(candidate);
                             }
-                            if(names.Count==1)name=names.First();
+                            name=VisualCards.AgreedName(names);
                         }
                     }catch(OperationCanceledException){throw;}
                     catch(Exception ex){
@@ -81,13 +113,13 @@ namespace SuiFu {
             }
             walk.MarkReadable();
         }
-        partial void CheckRenderedPhoto(TargetRow row,Frame frame,Asset photo,ref bool matches) {
+        partial void CheckRenderedPhoto(TargetRow row,Asset photo,ref bool matches) {
             var size=PhotoProof.Dimensions(photo);
             var box=row.rect;box.Offset(-area.X,-area.Y);
             if(!PhotoProof.SameShape(size,box.Size))return;
             byte[] source=Win.PhotoSamples(photo.Bytes,size);
             if(source==null)return;
-            using(var view=Crop(frame,box))
+            using(var view=SelectedCard(box))
             using(var stream=new System.IO.MemoryStream()){
                 view.Save(stream,System.Drawing.Imaging.ImageFormat.Png);
                 var sample=Win.PhotoSamples(stream.ToArray(),box.Size);
@@ -138,11 +170,12 @@ namespace SuiFu {
         static bool AtMenu(IntPtr menu,Rectangle box){
             return Win.ValidTarget(box,menu);
         }
-        bool SelectCaption(IntPtr menu,Rectangle bounds,Rectangle band,Frame pixels,Point point){
+        bool SelectCaption(IntPtr menu,Rectangle bounds,Rectangle band,Frame pixels,Point point,out bool repainted){
+            repainted=false;
             token.ThrowIfCancellationRequested();CheckClipboard();
             if(!SamePopup(menu,bounds)||!AtMenu(menu,band))return false;
             var now=Win.Capture(band);
-            if(!now.Pixels.SequenceEqual(pixels.Pixels))return false;
+            if(!now.Pixels.SequenceEqual(pixels.Pixels)){repainted=true;return false;}
             var child=Win.WindowFromPoint(point);
             if(Win.Root(point)!=menu||!Owner(child,pid)||!ScreenToClient(child,ref point))return false;
             CheckClipboard();token.ThrowIfCancellationRequested();
@@ -150,7 +183,7 @@ namespace SuiFu {
             var where=XY(point.X,point.Y);
             return PostMessage(child,0x201,new IntPtr(1),where)&&PostMessage(child,0x202,IntPtr.Zero,where);
         }
-        Popup ReadPopup(IntPtr menu,Rectangle bounds,bool image){
+        Popup ReadPopup(IntPtr menu,Rectangle bounds,bool image,bool allowRefresh=true){
             // Crop out the translucent shadow and the icon column. Use actual
             // label coordinates, never the ordinal of a menu command.
             double scale=Win.ScaleAt(area);
@@ -164,36 +197,53 @@ namespace SuiFu {
                 lines=ScreenText.Read(b,1);
                 secondPass=ScreenText.Read(b,Math.Min(3,3500/Math.Max(b.Width,b.Height)));
             }
-            Rectangle c,s;
+            Rectangle c,s=Rectangle.Empty;
             var one=lines.Select(l=>new MenuProof.Caption(l.Text,l.Bounds)).ToArray();
             var two=secondPass.Select(l=>new MenuProof.Caption(l.Text,l.Bounds)).ToArray();
-            if(!MenuProof.Confirm(one,two,image,band.Size,scale,out c,out s)){
+            bool verified=result.DirectCopy?MenuProof.ConfirmCopy(one,two,image,band.Size,scale,out c)
+                                           :MenuProof.Confirm(one,two,image,band.Size,scale,out c,out s);
+            if(!verified){
                 Note("unconfirmed popup");return null;
             }
             var first=new Point(band.Left+c.Left+c.Width/2,band.Top+c.Top+c.Height/2);
             var second=new Point(band.Left+s.Left+s.Width/2,band.Top+s.Top+s.Height/2);
             return new Popup{handle=menu,
-                Select=useSave=>SelectCaption(menu,bounds,band,snapshot,useSave?second:first),
+                Select=useSave=>{
+                    if(useSave&&result.DirectCopy)return false;
+                    bool repainted;
+                    if(SelectCaption(menu,bounds,band,snapshot,useSave?second:first,out repainted))return true;
+                    if(!result.DirectCopy||!allowRefresh||!repainted)return false;
+                    // A menu animation can finish during OCR. Discard the old
+                    // coordinates. Require both passes and the final pixel
+                    // comparison again on this exact popup before clicking.
+                    Pause(90);CheckClipboard();
+                    if(!SamePopup(menu,bounds)||!AtMenu(menu,band))return false;
+                    var fresh=ReadPopup(menu,bounds,image,false);
+                    return fresh!=null&&fresh.Select(false);
+                },
                 Cancel=()=>CloseOwnPopup(menu,bounds)};
         }
         void CloseOwnPopup(IntPtr menu,Rectangle bounds){
             if(SamePopup(menu,bounds)&&MenuClass(WindowKind(menu)))PostMessage(menu,CancelPopup,IntPtr.Zero,IntPtr.Zero);
         }
-        partial void OpenRendered(TargetRow row,Frame frame,ref Popup menu){
+        partial void OpenRendered(TargetRow row,ref Popup menu){
             var box=row.rect;box.Offset(-area.X,-area.Y);
-            if(!walk.Within(box)||!walk.SamePixels(frame,walk.At,box))return;
+            if(!walk.Within(box))return;
             var point=new Point(row.rect.Left+row.rect.Width/2,row.rect.Top+row.rect.Height/2);
             var before=NeighborWindows(point);
             // Qt 5 often ignores WM_CONTEXTMENU. Remember a proven route for
             // this child only, just for the duration of the selection.
             var first=Win.WindowFromPoint(point);
-            int start=first!=IntPtr.Zero&&first==rightClickClient?1:0;
+            bool qt=result.DirectCopy&&System.Text.RegularExpressions.Regex.IsMatch(WindowKind(first),@"^Qt[0-9]{3,7}QWindowIcon$");
+            int start=first!=IntPtr.Zero&&(first==rightClickClient||qt)?1:0;
             for(int attempt=start;attempt<2;attempt++){
                 Guard();
                 var child=Win.WindowFromPoint(point);
                 var now=Win.Capture(area);
-                if(child!=first||!Owner(child,pid)||Win.Root(point)!=target||!walk.Check(now)||!walk.SamePixels(now,walk.At,box))return;
+                if(child!=first||!Owner(child,pid)||Win.Root(point)!=target)return;
+                if(!ConfirmCard(now,box))throw new InvalidOperationException("附件画面已变化，已停止取件。");
                 Guard();
+                if(Win.WindowFromPoint(point)!=child||Win.Root(point)!=target)return;
                 if(attempt==0){
                     if(!PostMessage(child,0x7b,child,XY(point.X,point.Y)))continue;
                 }else{

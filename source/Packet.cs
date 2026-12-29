@@ -10,6 +10,10 @@ namespace SuiFu {
         public readonly string Name;
         public readonly byte[] Bytes;
         public Asset(string name,byte[] bytes) { Name=name;Bytes=bytes; }
+        // Set only by the local-file reader. Never infer a path from a card,
+        // OCR output, a clipboard string or an earlier selection.
+        internal readonly LocalAttachment Source;
+        internal Asset(LocalAttachment source){Source=source;Name=source.Name;}
         public static bool IsImage(string path) {return Formats.Picture(path);}
         public static bool Valid(string filename,byte[] b){return Formats.Valid(filename,b);}
         public static bool SafeName(string name) {

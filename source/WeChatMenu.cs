@@ -203,13 +203,16 @@ namespace SuiFu {
             }
             throw new InvalidOperationException("未能滚回上一段，可能还有附件没取到。");
         }
-        public void Collect(){
+        public void Collect(bool providerBusy=false){
             if(!IsWeChat(target))throw new InvalidOperationException("选区不在微信窗口。");
             for(int screen=0;screen<280;screen++){
                 Guard();
                 var frame=Win.Capture(area);
                 if(!walk.Check(frame))throw new InvalidOperationException("聊天内容已变化，已停止取件。");
-                var rows=Scan(frame);
+                // Don't start another UIA scan while the pane lookup is
+                // stalled. The frozen selection can still contain usable cards.
+                var rows=providerBusy&&result.AllowScreenshotOnly&&screen==0
+                    ?WithoutRows(frame,new List<TargetRow>()):Scan(frame);
                 if(result.NoProvider)return;
                 foreach(var hit in rows){
                     if(!tried.Add(hit.item))continue;

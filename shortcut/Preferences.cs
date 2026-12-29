@@ -8,7 +8,7 @@ namespace SuiFu {
     // key names or the active keyboard layout. MOD_NOREPEAT is added at bind.
     internal struct Chord:IEquatable<Chord> {
         public readonly uint Mods,Key;
-        public static readonly Chord Default=new Chord(3,0x4c);
+        public static readonly Chord Default=new Chord(3,0x51);
         public Chord(uint mods,uint vk){Mods=mods;Key=vk;}
         public bool Valid {
             get{

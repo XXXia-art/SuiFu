@@ -41,12 +41,77 @@ static class VisualTests {
         Must(Find(0,doc.Top+Px(23)).Any(r=>r.Split),"cut file accepted");
         Must(Find(doc.Bottom-3,h).Any(r=>r.Split),"bottom strip accepted");
         Must(Find(0,doc.Top+1).Any(r=>r.Split),"one pixel strip accepted");
+        // In the generic file glyph the blue/grey contrast is lower than
+        // the colour threshold used for red PDF and orange archive icons.
+        int glyph=doc.Right-Px(47);
+        Block(doc.Right-Px(46),doc.Y+Px(10),Px(32),Px(41),tile);
+        Block(glyph,doc.Y+Px(14),Px(32),Px(40),dark?0x525c77:0xa6b1c4);
+        Block(glyph+Px(13),doc.Y+Px(27),Px(6),Px(11),dark?0xa7b5ca:0xf2f4f7);
+        var generic=Find(doc.Top-4,doc.Bottom+4);
+        Must(generic.Count==1&&generic[0].File&&!generic[0].Split,$"muted file glyph {scale} {right} {dark} "+
+            string.Join(" ",generic.Select(c=>c.Box.ToString()+"/"+c.File+"/"+c.Split)));
         var plan=new Walk(new Stitch(new Frame(w,h,pixels)),pixels,new ChatRange(image.Top-9,doc.Bottom+3));
         var all=plan.FindCards(scale);
         Must(all.Count==2&&all[0].Box.Y==9&&all[1].Box.Y==doc.Y-image.Y+9,"walk offsets");
+        Block(glyph,doc.Y+Px(14),Px(32),Px(40),tile);
+        Block(right?doc.Right:doc.Left-Px(5),doc.Top+Px(10),Px(5),Px(6),tile);
+        for(int i=0;i<4;i++)Block(doc.X+Px(9),doc.Y+Px(10+i*15),Px(220),Px(2),0x888888);
+        Must(Find(doc.Top-4,doc.Bottom+4).Count==0,$"text with bubble tail at {scale} {right} {dark}");
         Must(VisualCards.Find(pixels,w,new ChatRange(0,h),double.NaN).Count==0,"invalid DPI");
         Array.Fill(pixels,0x159a5d);
         Must(Find(0,h).Count==0,"coloured wallpaper");
+    }
+    static void MainPane(double scale,bool right,bool dark){
+        int Px(int n)=>(int)Math.Round(n*scale);
+        int w=Px(562),h=Px(690),bg=dark?0x1e1e1f:0xededed;
+        var pixels=Enumerable.Repeat(bg,w*h).ToArray();
+        void Fill(int x,int y,int width,int height,int color){
+            for(int i=0;i<height;i++)Array.Fill(pixels,color,(y+i)*w+x,width);
+        }
+        Rectangle Image(int y,int width,int height,int color){
+            var b=new Rectangle(right?w-Px(69)-Px(width):Px(69),Px(y),Px(width),Px(height));
+            Fill(right?w-Px(55):Px(19),b.Y,Px(36),Px(36),0x888888);
+            Fill(b.X,b.Y,b.Width,b.Height,color);
+            return b;
+        }
+        var page=Image(9,228,160,0xffffff);
+        for(int i=16;i<148;i+=12)Fill(page.X+Px(9),page.Y+Px(i),Px(196),Px(2),0x535353);
+        var phone=Image(189,111,246,0x070809);
+        Fill(phone.X+Px(24),phone.Y+Px(15),Px(62),Px(205),0x505052);
+        // A vertical seam exactly on the old single-column test and
+        // horizontal details matching the surrounding chat background.
+        int x=right?w-1-Px(83):Px(83);
+        Fill(x,phone.Y+Px(42),Px(2),Px(124),bg);
+        for(int y=16;y<238;y+=24)Fill(phone.X+Px(4),phone.Y+Px(y),Px(100),Px(1),bg);
+        var prose=Image(455,228,160,0xffffff);
+        for(int i=16;i<148;i+=12)Fill(prose.X+Px(9),prose.Y+Px(i),Px(196),Px(2),0x535353);
+        Fill(right?prose.Right:prose.Left-Px(5),prose.Top+Px(10),Px(5),Px(6),0xffffff);
+        var cards=VisualCards.Find(pixels,w,new ChatRange(0,h),scale);
+        Must(cards.Count==2&&cards[0].Box==page&&cards[1].Box==phone&&cards.All(c=>!c.File&&!c.Split),
+            $"page/portrait/text at {scale} {right} {dark}: "+string.Join(" ",cards.Select(c=>c.Box)));
+        var split=VisualCards.Find(pixels,w,new ChatRange(phone.Y+3,phone.Bottom+4),scale);
+        Must(split.Count==1&&split[0].Split,"clipped phone");
+    }
+    static void PointerOcclusion(){
+        const int w=843,h=824;
+        var area=new Rectangle(369,683,371,129);
+        var frozen=new Frame(w,h,Enumerable.Range(0,w*h).Select(i=>i&0xffffff).ToArray());
+        var stack=new Stitch(frozen);
+        var walk=new Walk(stack,stack.Finish(),new ChatRange(277,816));
+        var live=new Frame(w,h,(int[])frozen.Pixels.Clone());
+        var cursor=new Point(522,816);
+        for(int y=776;y<812;y++)Array.Fill(live.Pixels,0x0561fd,y*w+482,90);
+        Must(walk.Check(live)&&!walk.SamePixels(live,0,area),"cursor must not pass regular card check");
+        Must(walk.ChangedNearPointer(live,area,cursor,78),"local repaint candidate");
+        Must(!walk.ChangedNearPointer(live,area,new Point(522,801),78),"inside card");
+        Must(!walk.ChangedNearPointer(live,area,new Point(120,816),78),"unrelated pointer");
+        live.Pixels[area.Y*w+area.X]^=0xffffff;
+        Must(!walk.ChangedNearPointer(live,area,cursor,78),"unrelated pixel changed");
+        var clean=walk.Patch(area);
+        Must(walk.PatchMatches(area,clean)&&clean[0]==frozen.Pixels[area.Y*w+area.X],"selection offset");
+        clean[^1]^=1;
+        Must(!walk.PatchMatches(area,clean)&&!walk.PatchMatches(area,null),"non-identical repaint");
+        Must(!walk.PatchMatches(new Rectangle(369,690,371,129),clean),"outside selection");
     }
     static void Menus(){
         MenuProof.Caption At(string label,int y,int width=52)=>new(label,new Rectangle(4,y,width,17));
@@ -57,6 +122,13 @@ static class VisualTests {
         bool Ok(MenuProof.Caption[] a,MenuProof.Caption[] b,bool photo=false)=>
             MenuProof.Confirm(a,b,photo,new Size(140,205),1,out _,out _);
         Must(Ok(menu,zoom),"save/copy captions");
+        var noSave=menu.Where(x=>!x.Save).ToArray();
+        bool Copy(MenuProof.Caption[] a,MenuProof.Caption[] b)=>
+            MenuProof.ConfirmCopy(a,b,false,new Size(140,205),1,out _);
+        Must(Copy(noSave,noSave)&&!Ok(noSave,noSave),"copy depended on a Save As caption");
+        Must(!Copy(noSave,noSave.Append(At("复制",97)).ToArray()),"ambiguous copy-only command");
+        Must(!Copy(noSave,noSave.Select(x=>x.Copy?At("复制链接",17):x).ToArray()),"copy link as copy");
+        Must(!Copy(noSave,noSave.Select(x=>x.Copy?At("复制",117):x).ToArray()),"moved menu while copying");
         Must(!Ok(menu,zoom,true),"file menu as picture");
         var image=menu.ToArray();image[3]=At("用窗口打开",110,98);
         Must(Ok(image,image,true)&&!Ok(menu,image),"ambiguous popup");
@@ -79,16 +151,32 @@ static class VisualTests {
     public static void Run(){
         foreach(double dpi in new[]{1.0,1.25,1.5,1.75,2.0,2.25})
             foreach(bool dark in new[]{false,true})
-                foreach(bool right in new[]{false,true})Cards(dpi,right,dark);
+                foreach(bool right in new[]{false,true}){
+                    Cards(dpi,right,dark);
+                    MainPane(dpi,right,dark);
+                }
+        PointerOcclusion();
         var name=VisualCards.Filename(new[]{"验 收 要 求 . p d f","179.9K","微信电脑版"});
         Must(name=="验收要求.pdf","local OCR spacing");
         Must(VisualCards.MatchesLabel("验收 要求.PDF",name),"literal file spaces");
         Must(!VisualCards.MatchesLabel("验收要求 (1).pdf",name),"suffix mismatch");
         Must(!VisualCards.MatchesLabel("验收要求.pdf.exe",name),"executable");
+        var first=VisualCards.Filename(new[]{"装配 设计","01.stl","24.6M","微信电脑版"});
+        var second=VisualCards.Filename(new[]{"装配设计01","总装mm.stl","24.6M"});
+        Must(first=="装配设计01.stl"&&second=="装配设计01总装mm.stl","wrapped STL titles lost their prefixes");
+        Must(VisualCards.MatchesLabel("装配_设计01_总装_mm.stl",second)&&
+             !VisualCards.MatchesLabel("装配_设计02_总装_mm.stl",second)&&
+             !VisualCards.MatchesLabel("总装_mm.stl",second),"underscore and revision handling");
+        Must(VisualCards.AgreedName(new[]{first,second,first})==first&&VisualCards.AgreedName(new[]{first,second})==null,
+             "no consensus on file caption");
+        Must(VisualCards.Filename(new[]{"建筑设计_交付","包.zi","p","163.9M"})=="建筑设计_交付包.zip","split extension");
+        Must(VisualCards.Filename(new[]{"这是省略…","01.stl","24.6M"})==null,"truncated name recovered as a suffix");
+        Must(Formats.Describe("mmui::ChatFileItemView","文件\n装配_设计01_\n总装_mm.stl\n24.6M",out var photo,out var native)&&
+             !photo&&native=="装配_设计01_总装_mm.stl","wrapped UIA title");
         Must(VisualCards.Filename(new[]{"a.pdf","b.pdf"})==null,"conflicting names");
         foreach(string bad in new[]{@"C:\tmp\a.pdf","../a.pdf","名…称.pdf","a.exe","a.pdf.exe","文件",""})
             Must(VisualCards.Filename(new[]{bad})==null,"unsafe or incomplete name "+bad);
         Menus();
-        Console.WriteLine("PASS 24 visual layouts, cuts, label checks, paired OCR menu hypotheses and save dialog titles.");
+        Console.WriteLine("PASS 48 visual layouts, page and portrait images, pointer and repaint guards, cuts, labels, OCR menus and save titles.");
     }
 }

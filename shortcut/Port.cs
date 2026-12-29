@@ -171,7 +171,7 @@ namespace SuiFu {
                 try{Win.DwmFlush();}catch{}
                 Outcome result;
                 ListenEscape(false);
-                using(var shot=new CaptureSession(this,pane,true,null,hwnd,null,seq,located.TimedOut)){
+                using(var shot=new CaptureSession(this,pane,true,null,hwnd,null,seq,located.TimedOut,directCopy:true)){
                     current=shot;
                     shot.Collecting+=()=>{
                         ClearCue();
@@ -199,7 +199,7 @@ namespace SuiFu {
                 if(!job.Complete&&!job.ScreenshotOnly){
                     FileClipboard.DiscardTransfer(Handle,Win.Pid(hwnd),seq,job.Expected);
                     if(!job.NeedsReference){
-                        ShowResult(ShortReason(job.Reason)+" · 已暂存",true);
+                        ShowResult(ShortReason(job.Reason),true);
                         return;
                     }
                     Last=batch;
