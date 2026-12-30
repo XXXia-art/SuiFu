@@ -28,7 +28,7 @@ namespace SuiFu {
             foreach(var name in filenames)job.Files.Add(new Asset(name,new byte[]{42}));
             return (PocketBatch)Activator.CreateInstance(typeof(PocketBatch),NonPublic,null,new object[]{job,filenames},null);
         }
-        static void Save(Window window,string path,double scale,bool settingsOnly=false){
+        static void Save(Window window,string path,double scale,bool settingsOnly=false,int bagWidth=0){
             var ui=(Canvas)window.FindName("Root");
             window.UpdateLayout();ui.UpdateLayout();
             int width=(int)ui.Width,height=(int)ui.Height;
@@ -36,8 +36,70 @@ namespace SuiFu {
             target.Render(ui);
             BitmapSource frame=target;
             if(settingsOnly)frame=new CroppedBitmap(target,new Int32Rect((int)(188*scale),(int)(32*scale),(int)(400*scale),(int)(232*scale)));
+            if(bagWidth>0)frame=new CroppedBitmap(target,new Int32Rect((int)((535-bagWidth)*scale),
+                (int)(84*scale),(int)((bagWidth+50)*scale),(int)(177*scale)));
             var output=new PngBitmapEncoder();output.Frames.Add(BitmapFrame.Create(frame));
             using(var stream=File.Create(path))output.Save(stream);
+        }
+        static void CheckPreviews(string folder,string temp,Island instance,Window window,ShortcutPort port){
+            var paths=new[]{"聊天记录.png","导轨座-B.png","验收要求.pdf","旧方案-A.png","其他项目.pdf","用料清单.csv"}
+                .Select(n=>Path.GetFullPath(Path.Combine("web","media",n))).ToArray();
+            var cards=(Canvas)window.FindName("Cards");
+            var art=Field<PocketArt>(instance,"art");
+            PocketBatch Pack(int count){
+                var job=new Delivery();
+                job.Files.Add(new Asset("01_聊天记录.png",File.ReadAllBytes(paths[0])));
+                foreach(string path in paths.Skip(1).Take(count-1)){
+                    job.Files.Add(LocalAttachment.Capture(path));
+                    job.Cards.Add(new System.Drawing.Rectangle(78,428,287,83));
+                }
+                return new PocketBatch(job,paths.Take(count).ToArray());
+            }
+            void Reveal(PocketBatch batch,int page){
+                typeof(ShortcutPort).GetProperty("Last").SetValue(port,batch);
+                typeof(Island).GetField("displayed",NonPublic).SetValue(instance,batch);
+                typeof(Island).GetField("page",NonPublic).SetValue(instance,page);
+                Call(instance,"Present",PocketState.Loaded,false);
+            }
+            void CheckSlips(PocketBatch batch,int page){
+                var ids=batch.Visible(page);
+                WaitFor(()=>cards.Children.Count==ids.Length&&cards.Children.Cast<Border>()
+                    .All(b=>((ToolTip)b.ToolTip).Content is StackPanel),"missing image, PDF or file card");
+                for(int i=0;i<ids.Length;i++){
+                    var tip=(StackPanel)((ToolTip)((Border)cards.Children[i]).ToolTip).Content;
+                    var image=batch.Thumbnail(ids[i]);
+                    Check(image.IsFrozen&&image.PixelWidth<=480&&image.PixelHeight<=961,"unbounded or mutable thumbnail");
+                    Check(((Image)tip.Children[0]).Source==image&&((TextBlock)tip.Children[1]).Text==batch.Name(ids[i]),"wrong slip or tooltip");
+                }
+            }
+            var several=Pack(6);
+            Reveal(several,0);Reveal(several,1);
+            CheckSlips(several,1);
+            Check(several.Thumbnail(5).PixelWidth==287&&several.Thumbnail(5).PixelHeight==83,"wrong card crop");
+            var pinned=several.Thumbnail(0);
+            Reveal(several,0);CheckSlips(several,0);
+            Check(pinned==several.Thumbnail(0)&&several.Thumbnail(1).PixelHeight==312&&
+                  several.Thumbnail(2).PixelHeight==480,"pinned slip or aspect ratio");
+            Check(several.Paths().SequenceEqual(paths),"preview reordered the clipboard");
+            using(var held=several.Verify())Check(held!=null,"thumbnail changed a source");
+            foreach(int n in new[]{2,3,5}){
+                var batch=Pack(n);Reveal(batch,0);CheckSlips(batch,0);
+                Save(window,Path.Combine(folder,"preview-"+n+".png"),3,false,(int)art.BodyWidth);
+            }
+            using(var input=File.OpenRead("web/media/多屏对话.png")){
+                var longshot=SmallImage.Decode(input,true);
+                Check(longshot.PixelWidth==480&&longshot.PixelHeight==960,"long chat squeezed into a slip");
+            }
+            var changed=Path.Combine(temp,"变更.png");
+            File.Copy(paths[1],changed);
+            var bad=new Delivery();
+            bad.Files.Add(new Asset("聊天记录.png",File.ReadAllBytes(paths[0])));
+            bad.Files.Add(LocalAttachment.Capture(changed));
+            var stale=new PocketBatch(bad,new[]{paths[0],changed});
+            File.SetLastWriteTimeUtc(changed,DateTime.UtcNow.AddDays(-10));
+            Check(stale.RequestThumbnail(1).GetAwaiter().GetResult()==null,"changed file rendered");
+            File.Delete(changed);
+            Console.WriteLine("PASS real chat, photo, PDF first page, file card, hover labels, fast page changes and stale-file refusal.");
         }
         static void CheckSettings(Island instance,ShortcutPort port,Window window,Action<string> save){
             var tip=(TextBlock)window.FindName("Tip");
@@ -177,6 +239,7 @@ namespace SuiFu {
                     CheckMotion(instance,window,art,flag,port,save);
                     if(sequence)Sequence(Path.Combine(folder,"motion"),instance,window,art,flag,port);
                     flag.SetValue(port,false);instance.Sync(null);
+                    CheckPreviews(folder,temp,instance,window,port);
                     string[] all={"01_聊天记录.png","02_图纸.pdf","03_清单.xlsx","04_山景.jpg","05_说明.docx",
                         "06_零件.step","07_参考.zip","08_记录.txt","09_演示.pptx","10_说明.mp4","11_语音.mp3"};
                     foreach(int count in new[]{1,2,3,4,5,6,10,11,30,31}){

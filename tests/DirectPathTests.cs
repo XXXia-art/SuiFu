@@ -75,11 +75,16 @@ static class DirectPathTests {
                 Path.GetFileName(files[0])=="01_聊天记录.png"&&Delivery.EncodeDrop(files).Length>20;
             Require(Correct(saved)&&job.CopyVerified(saved,()=>6,(p,s)=>s==6&&Correct(p)),"initial publication");
             var pocket=PocketBatch.Prepare(job,saved);
+            Require(pocket.Card(0).IsEmpty&&pocket.Card(5).IsEmpty&&pocket.Card(1).Y==5&&
+                pocket.Card(2).Y==105&&pocket.Card(4).Y==305,"wrong first card on duplicate path");
+            using(var thumb=pocket.OpenPreview(2))
+                Require(thumb!=null&&thumb.Name==originals[1]&&thumb.Position==0,"preview is not the verified file");
             Require(pocket!=null&&pocket.Republish(null,Correct),"repeat copy");
             Require(GC.GetAllocatedBytesForCurrentThread()-before<8*mib,"memory grew with file size");
             Require(Directory.GetFiles(home,"*",SearchOption.AllDirectories).SequenceEqual(new[]{saved[0]}),"extra writes");
             File.SetLastWriteTimeUtc(originals[0],DateTime.UtcNow.AddDays(-1));
             Require(!pocket.Republish(null,_=>true),"changed source");
+            Require(pocket.OpenPreview(1)==null,"preview accepted a changed file");
             Require(LocalAttachment.Capture(Make("empty.zip",0))==null&&
                     LocalAttachment.Capture(Make("fake.stl.exe",10))==null&&
                     LocalAttachment.Capture(Path.Combine(dir.FullName,"missing.zip"))==null,"invalid source");

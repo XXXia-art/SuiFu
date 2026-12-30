@@ -279,6 +279,29 @@ namespace SuiFu {
                 page+=delta;Present(PocketState.Loaded);
             }
         }
+        void LoadPreview(PocketBatch batch,int index,ToolTip tip){
+            var task=batch.RequestThumbnail(index);
+            if(task==null)return;
+            int ticket=generation;
+            var dispatcher=window.Dispatcher;
+            Action show=()=>{
+                if(disposed||capturing||ticket!=generation||batch!=displayed||Mode!=PocketState.Loaded)return;
+                var bitmap=batch.Thumbnail(index);
+                if(bitmap==null)return;
+                var name=(TextBlock)tip.Content;tip.Content=null;
+                var panel=new StackPanel();
+                var picture=new Image{Source=bitmap,Stretch=Stretch.Uniform,MaxWidth=262,MaxHeight=310,
+                    Margin=new Thickness(0,5,0,7),HorizontalAlignment=HorizontalAlignment.Center};
+                RenderOptions.SetBitmapScalingMode(picture,BitmapScalingMode.HighQuality);
+                name.HorizontalAlignment=HorizontalAlignment.Center;
+                panel.Children.Add(picture);panel.Children.Add(name);tip.Content=panel;
+                art.InvalidateVisual();
+            };
+            if(task.IsCompleted)show();
+            else task.ConfigureAwait(false).GetAwaiter().OnCompleted(()=>{
+                if(!dispatcher.HasShutdownStarted)dispatcher.BeginInvoke(show);
+            });
+        }
         void DrawCards(bool shown){
             cards.Children.Clear();
             bool many=shown&&displayed.Pages>1;
@@ -287,11 +310,13 @@ namespace SuiFu {
             var ids=displayed.Visible(page);
             for(int i=0;i<ids.Length;i++){
                 var index=ids[i];
-                var hit=new Border{Width=76,Height=PocketArt.Rise(index)+30,Background=System.Windows.Media.Brushes.Transparent,ToolTip=SlipTip(displayed.Name(index))};
+                var tip=SlipTip(displayed.Name(index));
+                var hit=new Border{Width=76,Height=PocketArt.Rise(index)+30,Background=System.Windows.Media.Brushes.Transparent,ToolTip=tip};
                 ToolTipService.SetInitialShowDelay(hit,220);
                 AutomationProperties.SetName(hit,displayed.Name(index));
                 Place(hit,art.X+PocketBatch.Left(ids.Length,i),art.Y-PocketArt.Rise(index));
                 cards.Children.Add(hit);
+                LoadPreview(displayed,index,tip);
             }
             if(!many)return;
             prev.IsEnabled=page>0;next.IsEnabled=page+1<displayed.Pages;
@@ -495,6 +520,7 @@ namespace SuiFu {
         void Hide(){
             if(disposed)return;
             CloseTip();generation++;linger.Stop();drag=null;clicking=false;
+            cards.Children.Clear();
             reviewing=false;Recording=false;displayed=null;art.Show(PocketState.Idle,null,0,false);window.Hide();
         }
         void ReviewLast(){

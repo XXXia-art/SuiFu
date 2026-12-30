@@ -4,13 +4,14 @@ using System.Security.Cryptography;
 using System.Linq;
 
 namespace SuiFu {
-    // Only labels, exact file paths and digests survive the handoff. No
-    // clipboard inspection, directory scan, shell thumbnailer or photo decode.
-    internal sealed class PocketBatch {
+    // The clipboard path never depends on the optional presentation layer.
+    // Thumbnail failures cannot change the entries, order or verification.
+    internal sealed partial class PocketBatch {
         readonly string[] paths;
         readonly long[] lengths;
         readonly byte[][] hashes;
         readonly LocalAttachment[] sources;
+        readonly System.Drawing.Rectangle[] cards;
         readonly int[] references;
         readonly string home;
         bool confirmed;
@@ -59,6 +60,7 @@ namespace SuiFu {
             references=job.ReferenceSlots();
             paths=(string[])saved.Clone();
             sources=job.Files.Select(f=>f.Source).ToArray();
+            cards=job.Cards.ToArray();
             lengths=job.Files.Select(f=>f.Source==null?f.Bytes.LongLength:f.Source.Length).ToArray();
             using(var sha=SHA256.Create())hashes=job.Files.Select(f=>f.Source==null?sha.ComputeHash(f.Bytes):null).ToArray();
         }
@@ -106,23 +108,37 @@ namespace SuiFu {
             }
             public void Dispose(){foreach(var file in handles)file?.Dispose();}
         }
+        bool Matches(int i,FileStream file){
+            if(sources[i]!=null)return sources[i].Matches(file);
+            using(var sha=SHA256.Create())return sha.ComputeHash(file).SequenceEqual(hashes[i]);
+        }
+        bool Available(int i){
+            var fi=new FileInfo(paths[i]);
+            if(!fi.Exists||fi.Length!=lengths[i]||
+               (fi.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)return false;
+            for(var dir=fi.Directory;dir!=null;dir=dir.Parent)
+                if((dir.Attributes&FileAttributes.ReparsePoint)!=0)return false;
+            return true;
+        }
+        // Only open an item in this batch. Verify and decode using the same
+        // read handle so a path substitution cannot change the preview.
+        internal FileStream OpenPreview(int index){
+            if(NeedsReference||index<0||index>=Count||!Available(index))return null;
+            var file=new FileStream(paths[index],FileMode.Open,FileAccess.Read,FileShare.Read,32768);
+            try{
+                if(!Matches(index,file))return null;
+                file.Position=0;
+                var result=file;file=null;return result;
+            }finally{file?.Dispose();}
+        }
+        internal System.Drawing.Rectangle Card(int index){
+            return index>0&&index<=cards.Length?cards[index-1]:System.Drawing.Rectangle.Empty;
+        }
         public Lease Verify(){
             var lease=new Lease(Count);
             try{
-                using(var sha=SHA256.Create()){
-                    for(int i=0;i<Count;i++){
-                        var fi=new FileInfo(paths[i]);
-                        if(!fi.Exists||fi.Length!=lengths[i]||
-                           (fi.Attributes&(FileAttributes.ReparsePoint|FileAttributes.Offline))!=0)
-                            return null;
-                        for(var dir=fi.Directory;dir!=null;dir=dir.Parent)
-                            if((dir.Attributes&FileAttributes.ReparsePoint)!=0)return null;
-                        var file=lease.Open(i,paths[i]);
-                        if(sources[i]!=null){
-                            if(!sources[i].Matches(file))return null;
-                        }else if(!sha.ComputeHash(file).SequenceEqual(hashes[i]))return null;
-                    }
-                }
+                for(int i=0;i<Count;i++)
+                    if(!Available(i)||!Matches(i,lease.Open(i,paths[i])))return null;
                 var valid=lease;lease=null;return valid;
             }catch(IOException){return null;}
              catch(UnauthorizedAccessException){return null;}

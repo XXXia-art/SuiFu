@@ -21,6 +21,9 @@ namespace SuiFu {
         static readonly Brush stationery=Gradient(0xffffffff,0xfff3f4f8);
         static readonly Brush crease=Gradient(0x00041634,0x3207132e);
         static readonly Pen rim=new Pen(Solid(0xdbffffff),1.2);
+        static readonly Pen photoEdge=new Pen(Solid(0x24071838),.65);
+        static readonly Brush pdfRed=Solid(0xffd63227),fileBlue=Solid(0xff285cb7);
+        static readonly Typeface badgeFace=new Typeface(new FontFamily("Segoe UI"),FontStyles.Normal,FontWeights.Bold,FontStretches.Normal);
         static readonly Brush[] shadows=Mist();
         static Brush Solid(uint argb){
             var b=new SolidColorBrush(Color.FromArgb((byte)(argb>>24),(byte)(argb>>16),(byte)(argb>>8),(byte)argb));
@@ -150,6 +153,48 @@ namespace SuiFu {
             dc.PushClip(new RectangleGeometry(new Rect(x+cap,y,width-cap,height)));
             dc.DrawImage(sprite,new Rect(x+width-sw,y,sw,height));dc.Pop();
         }
+        static void Badge(DrawingContext dc,string text,double x,double y,Brush colour){
+            var label=new FormattedText(text,System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,badgeFace,8.5,Brushes.White,1);
+            var rect=new Rect(x,y,Math.Ceiling(label.Width)+8,13);
+            dc.DrawRoundedRectangle(colour,null,rect,3.25,3.25);
+            dc.DrawText(label,new Point(rect.Left+(rect.Width-label.Width)/2,rect.Top+(rect.Height-label.Height)/2-.4));
+        }
+        static void Slip(DrawingContext dc,PocketBatch pack,int index,Rect page){
+            string kind=pack.Kind(index);
+            var preview=pack.Thumbnail(index);
+            if(preview==null&&kind!="image"){
+                PocketShadow.Paper(dc,page,kind);dc.DrawImage(Sprite(kind),page);
+                return;
+            }
+            // A pale, recessed photo edge. Its visible area ends at the
+            // leather lip, well before the bottom of the physical slip.
+            PocketShadow.Paper(dc,page,"image");
+            dc.DrawRoundedRectangle(paper,rim,page,9,9);
+            var inner=new Rect(page.Left+2,page.Top+2,page.Width-4,page.Height-4);
+            double visible=Rise(index)+27;
+            if(preview==null){
+                Badge(dc,Formats.Extension(pack.Name(index)).ToUpperInvariant(),inner.Left+7,inner.Top+12,fileBlue);
+                return;
+            }
+            bool photo=kind=="image",chat=kind=="chat",pdf=kind=="pdf";
+            var clip=new RectangleGeometry(inner,7.3,7.3);
+            dc.PushClip(clip);
+            double ratio=inner.Width/preview.PixelWidth;
+            // Preserve the width of landscape artwork, including dimension
+            // lines near the edge. Portrait photos focus on the centre.
+            if(photo&&preview.PixelHeight>preview.PixelWidth)
+                ratio=Math.Min(ratio,visible*1.45/preview.PixelHeight);
+            double width=preview.PixelWidth*ratio,height=preview.PixelHeight*ratio;
+            double y=photo?(visible-height)*.5:Math.Max(0,((chat||pdf?visible:visible-16)-height)*.5);
+            dc.DrawImage(preview,new Rect(inner.X+(inner.Width-width)*.5,inner.Y+y,width,height));
+            if(!chat&&!photo){
+                var ext=Formats.Extension(pack.Name(index)).ToUpperInvariant();
+                Badge(dc,ext,inner.X+4,inner.Y+visible-17,pdf?pdfRed:fileBlue);
+            }
+            dc.Pop();
+            dc.DrawGeometry(null,photoEdge,clip);
+        }
         void Slips(DrawingContext dc,PocketBatch pack,int[] ids,double t,bool sinking){
             if(pack==null)return;
             int n=ids.Length;
@@ -168,8 +213,7 @@ namespace SuiFu {
                 double y=B-h-rise+(rise+33)*(1-level);
                 if(!sinking&&level<1)y-=Math.Sin(Math.PI*level)*2.3;
                 var page=new Rect(x,y,76,96);
-                string kind=pack.Kind(ids[i]);
-                PocketShadow.Paper(dc,page,kind);dc.DrawImage(Sprite(kind),page);
+                Slip(dc,pack,ids[i],page);
             }
         }
         void Lining(DrawingContext dc){

@@ -11,6 +11,9 @@ namespace SuiFu {
     internal sealed class Delivery {
         public readonly List<Asset> Files=new List<Asset>();
         public readonly List<Folio> Pins=new List<Folio>();
+        // First occurrence in the selected chat, in the same order as Files.
+        // Right-hand number annotations never move these coordinates.
+        internal readonly List<System.Drawing.Rectangle> Cards=new List<System.Drawing.Rectangle>();
         public bool Complete {get;private set;}
         public bool ScreenshotOnly {get;private set;}
         bool directCopy;
@@ -69,6 +72,7 @@ namespace SuiFu {
                     if(used.Count>=Formats.CountMax||!r.DirectCopy&&(total+f.Bytes.Length>Formats.BatchMax||f.Name.Length>152)){ok=false;continue;}
                     number=job.Files.Count+1;used.Add(f,number);
                     job.Files.Add(r.DirectCopy?f:new Asset(number.ToString("00")+"_"+f.Name,f.Bytes));
+                    job.Cards.Add(row.bounds);
                     if(!r.DirectCopy)total+=f.Bytes.Length;
                 }
                 // The legacy comparison workflow keeps its reference step.

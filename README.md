@@ -25,5 +25,5 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/XXXia-art/SuiFu/raw/5976d42bbd3a0d4a7ccaf9e701a94895f0e53f7f/v0.9.2.6/SuiFu-0.9.2.6-Windows-x64.zip" title="下载随附 0.9.2.6，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.2.6 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/blob/5976d42bbd3a0d4a7ccaf9e701a94895f0e53f7f/v0.9.2.6/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/settings-motion.mp4" title="预览设置卡片开合与开关切换">设置动效</a> · <a href="docs/guide.md">指南</a>
+  <a href="https://github.com/XXXia-art/SuiFu/raw/b50bbb1791250f2ab5780e65a6872464a2495525/v0.9.2.7/SuiFu-0.9.2.7-Windows-x64.zip" title="下载随附 0.9.2.7，适用于 Windows 10 和 11 x64"><strong>Windows 0.9.2.7 下载</strong></a> · <a href="https://github.com/XXXia-art/SuiFu/blob/b50bbb1791250f2ab5780e65a6872464a2495525/v0.9.2.7/SHA256SUMS.txt">SHA-256</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/pocket-motion.webm" title="下载透明背景的 WebM 视频">透明动效</a> · <a href="https://github.com/XXXia-art/SuiFu/raw/refs/heads/main/docs/settings-motion.mp4" title="预览设置卡片开合与开关切换">设置动效</a> · <a href="docs/guide.md#预览本次复制">缩略图预览</a> · <a href="docs/guide.md">指南</a>
 </p>
