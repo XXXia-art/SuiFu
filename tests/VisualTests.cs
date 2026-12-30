@@ -92,6 +92,79 @@ static class VisualTests {
         var split=VisualCards.Find(pixels,w,new ChatRange(phone.Y+3,phone.Bottom+4),scale);
         Must(split.Count==1&&split[0].Split,"clipped phone");
     }
+    // Incoming group messages have a sender line above the media, while the
+    // avatar starts at the sender line. No real names or chat images needed.
+    static void GroupMessages(double scale,bool dark){
+        int Px(int n)=>(int)Math.Round(n*scale);
+        int w=Px(700),h=Px(500),bg=dark?0x1e1e1f:0xededed,tile=dark?0x303030:0xffffff;
+        var pixels=Enumerable.Repeat(bg,w*h).ToArray();
+        void Block(int x,int y,int width,int height,int color){
+            for(int i=0;i<height;i++)Array.Fill(pixels,color,w*(y+i)+x,width);
+        }
+        Rectangle Incoming(int top,int width,int height,int color,int offset){
+            var box=new Rectangle(Px(68),Px(top),Px(width),Px(height));
+            int head=box.Top-Px(offset);
+            Block(Px(18),head,Px(36),Px(36),0x968278);
+            for(int i=0;i<6;i++)Block(box.X+Px(10*i),head+Px(4),Px(6),Px(10),0x888888);
+            Block(box.X,box.Y,box.Width,box.Height,color);
+            return box;
+        }
+        var photo=Incoming(38,246,139,0x212635,22);
+        Block(photo.X+Px(35),photo.Y+Px(9),Px(184),Px(105),0x316078);
+        var doc=Incoming(220,247,105,tile,25);
+        Block(doc.Right-Px(47),doc.Y+Px(14),Px(32),Px(40),dark?0x525c77:0xa6b1c4);
+        var text=Incoming(368,226,84,tile,22);
+        for(int i=0;i<3;i++)Block(text.Left+Px(9),text.Top+Px(12+18*i),Px(194),Px(2),0x888888);
+        Block(text.Left-Px(5),text.Top+Px(10),Px(5),Px(6),tile);
+        List<VisualCards.Card> Find(int top,int bottom)=>VisualCards.Find(pixels,w,new ChatRange(top,bottom),scale);
+        void Check(string label){
+            var cards=Find(0,h);
+            Must(cards.Count==2&&!cards.Any(c=>c.Split)&&!cards[0].File&&cards[0].Box==photo&&
+                 cards[1].File&&cards[1].Box==doc,$"{label} at {scale} dark={dark} "+string.Join(" ",cards.Select(c=>c.Box)));
+        }
+        Check("group sender row");
+        // A few rows hit a patch of the chat colour *inside* the thumbnail.
+        // Both outside edges are uninterrupted throughout those rows.
+        Block(photo.Left+Px(25),photo.Top+Px(71),Px(7),Px(4)+1,bg);
+        Check("interior seam");
+        int start=Px(9);
+        var walk=new Walk(new Stitch(new Frame(w,h,pixels)),pixels,new ChatRange(start,photo.Bottom+Px(8)));
+        var selected=walk.FindCards(scale);
+        Must(selected.Count==1&&selected[0].Box.Y==photo.Y-start&&selected[0].Box.Height==photo.Height,
+            "sender lookup changed selection origin");
+        Must(Find(photo.Top-2,photo.Bottom+Px(8)).Count==0,"borrowed sender pixels above selection");
+        Must(Find(photo.Top+Px(10),photo.Bottom+Px(8)).Any(c=>c.Split),"clipped group photo");
+        Must(Find(0,doc.Top+Px(10)).Any(c=>c.Split),"clipped group file");
+        // A different message's avatar above the photo cannot justify it.
+        Block(Px(18),photo.Top+Px(4),Px(36),Px(36),bg);
+        Must(Find(0,photo.Bottom+Px(8)).Count==0,"single row of avatar overlap");
+        Block(Px(18),photo.Top,Px(36),Px(4),bg);
+        Must(Find(0,photo.Bottom+Px(8)).Count==0,"accepted avatar ending before photo");
+        Block(Px(18),photo.Top-Px(22),Px(36),Px(22),bg);
+        Must(Find(0,photo.Bottom+Px(8)).Count==0,"nickname alone was treated as an avatar");
+    }
+    static void MediaGap(double scale,bool right,bool dark){
+        int Px(int n)=>(int)Math.Round(n*scale);
+        int w=Px(600),h=Px(350),bg=dark?0x1e1e1f:0xededed;
+        var pixels=Enumerable.Repeat(bg,w*h).ToArray();
+        void Block(int x,int y,int width,int height,int color){
+            for(int i=0;i<height;i++)Array.Fill(pixels,color,w*(y+i)+x,width);
+        }
+        int width=Px(246),x=right?w-Px(68)-width:Px(68);
+        int avatar=right?w-Px(54):Px(18),gap=Px(4)+1;
+        Rectangle Photo(int y){
+            Block(avatar,y,Px(36),Px(36),0x907f85);
+            Block(x,y,width,Px(139),0x212635);
+            Block(x+Px(35),y+Px(9),Px(176),Px(105),0x456799);
+            return new Rectangle(x,y,width,Px(139));
+        }
+        var first=Photo(Px(20));
+        var second=Photo(first.Bottom+gap);
+        Block(right?first.Right-Px(36):x+Px(25),first.Top+Px(71),Px(11),gap,bg);
+        var cards=VisualCards.Find(pixels,w,new ChatRange(0,h),scale);
+        Must(cards.Count==2&&cards[0].Box==first&&cards[1].Box==second&&cards.All(c=>!c.Split&&!c.File),
+            $"internal patch vs blank message gap {scale} {right} {dark} "+string.Join(" ",cards.Select(c=>c.Box)));
+    }
     static void PointerOcclusion(){
         const int w=843,h=824;
         var area=new Rectangle(369,683,371,129);
@@ -150,11 +223,14 @@ static class VisualTests {
     }
     public static void Run(){
         foreach(double dpi in new[]{1.0,1.25,1.5,1.75,2.0,2.25})
-            foreach(bool dark in new[]{false,true})
+            foreach(bool dark in new[]{false,true}){
+                GroupMessages(dpi,dark);
                 foreach(bool right in new[]{false,true}){
                     Cards(dpi,right,dark);
                     MainPane(dpi,right,dark);
+                    MediaGap(dpi,right,dark);
                 }
+            }
         PointerOcclusion();
         var name=VisualCards.Filename(new[]{"验 收 要 求 . p d f","179.9K","微信电脑版"});
         Must(name=="验收要求.pdf","local OCR spacing");
@@ -177,6 +253,6 @@ static class VisualTests {
         foreach(string bad in new[]{@"C:\tmp\a.pdf","../a.pdf","名…称.pdf","a.exe","a.pdf.exe","文件",""})
             Must(VisualCards.Filename(new[]{bad})==null,"unsafe or incomplete name "+bad);
         Menus();
-        Console.WriteLine("PASS 48 visual layouts, page and portrait images, pointer and repaint guards, cuts, labels, OCR menus and save titles.");
+        Console.WriteLine("PASS 84 visual layouts, group senders, media seams, page and portrait images, pointer and repaint guards, cuts, labels, OCR menus and save titles.");
     }
 }

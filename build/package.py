@@ -4,7 +4,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import os,shutil,hashlib,struct,zlib
 os.chdir(P(__file__).resolve().parents[1])
 out=P(os.environ.get('OUTPUT_DIR','deliver'));out.mkdir(parents=True,exist_ok=True)
-prefix='SuiFu-0.9.2.5-'
+prefix='SuiFu-0.9.2.6-'
 def pack(name,files):
  path=out/(prefix+name)
  with ZipFile(path,'w') as z:

@@ -84,6 +84,14 @@ namespace SuiFu {
             var best=common.OrderByDescending(p=>p.Value).First();
             return best.Value*4<count?(int?)null:best.Key;
         }
+        // A colour matching the chat can interrupt a horizontal scan well
+        // inside a photo. Only bridge a longer interruption while BOTH outer
+        // edges remain visible on every row. A blank separator breaks it.
+        static bool SameSides(int[] px,int offset,int w,int left,int end,int pad,int bg){
+            return left>=pad&&end+pad<=w&&
+                Distance(px[offset+left-pad],bg)<=5&&Distance(px[offset+end+pad-1],bg)<=5&&
+                Distance(px[offset+left+pad],bg)>5&&Distance(px[offset+end-pad-1],bg)>5;
+        }
         // The straight outside edge of a media bubble is separated from the
         // adjacent square avatar. Neither the avatar itself nor the scrollbar
         // can be a hit. The two sides are evaluated independently.
@@ -95,6 +103,8 @@ namespace SuiFu {
             int bg=background.Value;
             int inset=(int)Math.Round(83*scale),minimum=(int)Math.Round(46*scale);
             int bridge=Math.Max(1,(int)Math.Round(3*scale));
+            int gapLimit=(int)Math.Ceiling(3*scale),seamLimit=(int)Math.Ceiling(8*scale);
+            int pad=(int)Math.Ceiling(2*scale);
             // A pale question mark can match the light chat background.
             // Cross that small gap only inside the right-hand glyph column,
             // never towards an avatar or outside the message.
@@ -103,6 +113,7 @@ namespace SuiFu {
             foreach(bool right in new[]{false,true}){
                 var starts=new List<int>();var ends=new List<int>();
                 int first=-1,last=-1;
+                bool sides=false;
                 for(int y=span.Top;y<=span.Bottom;y++){
                     int left=-1,end=-1;
                     if(y<span.Bottom){
@@ -120,10 +131,14 @@ namespace SuiFu {
                     int margin=right?width-end:left;
                     if(end-left>=minimum&&margin>=48*scale&&margin<=82*scale){
                         if(first<0)first=y;
-                        last=y;starts.Add(left);ends.Add(end);
+                        last=y;starts.Add(left);ends.Add(end);sides=true;
                         continue;
                     }
-                    if(first<0||y<span.Bottom&&y-last<=Math.Ceiling(3*scale))continue;
+                    if(first<0)continue;
+                    if(y<span.Bottom&&y-last<=seamLimit){
+                        sides=sides&&SameSides(pixels,y*width,width,starts[starts.Count-1],ends[ends.Count-1],pad,bg);
+                        if(y-last<=gapLimit||sides)continue;
+                    }
                     int a=Median(starts),b=Median(ends);
                     int h=last-first+1;
                     bool touches=first<=span.Top+1||last+2>=span.Bottom;
@@ -135,7 +150,7 @@ namespace SuiFu {
                         // only a few rows of pixels and no avatar or icon. Mark
                         // it unresolved. No text read or click is allowed here.
                         bool strip=touches&&h<52*scale&&rect.Width>=104*scale&&rect.Width<=390*scale;
-                        if(Measure(pixels,width,rect,right,scale,bg,touches,out file)||strip){
+                        if(Measure(pixels,width,rect,right,scale,bg,span.Top,touches,out file)||strip){
                             rect.Offset(0,-span.Top);
                             answer.Add(new Card{Box=rect,File=file,Split=touches});
                             if(answer.Count>90)return answer;
@@ -170,7 +185,28 @@ namespace SuiFu {
             }
             return solid>=40&&clear>=13;
         }
-        static bool Measure(int[] pixels,int width,Rectangle r,bool right,double scale,int bg,bool clipped,out bool file) {
+        // In a group, an incoming avatar starts beside the sender line,
+        // about 22 logical pixels above the media. Check the avatar's width
+        // and gutter both above and alongside the card, inside the selection.
+        // A label alone, or an avatar from a previous row, is insufficient.
+        static bool GroupAvatar(int[] px,int width,Rectangle r,double scale,int bg,int top){
+            int outer=r.Left-(int)Math.Round(42*scale),middle=r.Left-(int)Math.Round(32*scale);
+            int inner=r.Left-(int)Math.Round(22*scale),gap=r.Left-(int)Math.Round(10*scale);
+            if(outer<0)return false;
+            int above=0,beside=0;
+            for(int dy=-18;dy<=10;dy+=4){
+                int y=r.Top+(int)Math.Round(dy*scale);
+                if(y<top||y>=r.Bottom)continue;
+                int offset=y*width;
+                if(Distance(px[offset+gap],bg)>5)continue;
+                int ink=(Distance(px[offset+outer],bg)>6?1:0)+(Distance(px[offset+middle],bg)>6?1:0)+
+                        (Distance(px[offset+inner],bg)>6?1:0);
+                if(ink<2)continue;
+                if(y<r.Top)above++;else beside++;
+            }
+            return above>=2&&beside>=2&&above+beside>=5;
+        }
+        static bool Measure(int[] pixels,int width,Rectangle r,bool right,double scale,int bg,int top,bool clipped,out bool file) {
             file=false;
             // A neighbouring avatar must begin with this message. On a split
             // edge we can only report an incomplete selection, never click.
@@ -185,7 +221,8 @@ namespace SuiFu {
                 if(Distance(pixels[y*width+a],bg)>6)ink++;
                 if(Distance(pixels[y*width+s],bg)<=5)gap++;
             }
-            if(!clipped&&(ink*2<checks||gap*2<checks))return false;
+            if(!clipped&&(ink*2<checks||gap*2<checks)&&
+               (right||!GroupAvatar(pixels,width,r,scale,bg,top)))return false;
             // Reject text bubbles, including a file name typed in ordinary
             // prose. A document tile has a distinct icon at its right edge.
             int total=0,flat=0,color=0,icon=0,green=0,paper=0,inkOnPaper=0;
