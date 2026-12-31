@@ -324,10 +324,46 @@ namespace SuiFu {
                 }
             }finally{if(Directory.Exists(temp))Directory.Delete(temp,true);}
         }
+        // Optional Windows-only integration test with the installed Chinese
+        // OCR engine. Everything is rendered in memory, never on the desktop.
+        static void CheckMenuOcr(){
+            int count=0,failures=0;
+            foreach(double dpi in new[]{1.0,1.5,2.0})
+            foreach(bool dark in new[]{true,false})
+            foreach(string label in new[]{"下载文件","下载","接收","取消下载","复制","下载到…","下载并打开","另存为…"}){
+                using(var b=new System.Drawing.Bitmap((int)(156*dpi),(int)(228*dpi)))
+                using(var g=System.Drawing.Graphics.FromImage(b))
+                using(var font=new System.Drawing.Font("Microsoft YaHei UI",(float)(14*dpi),System.Drawing.GraphicsUnit.Pixel)){
+                    g.Clear(dark?System.Drawing.Color.FromArgb(47,47,47):System.Drawing.Color.White);
+                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    int k=0;
+                    foreach(var line in new[]{label,"转发","收藏","多选","引用","删除"})
+                        g.DrawString(line,font,dark?System.Drawing.Brushes.White:System.Drawing.Brushes.Black,
+                            (float)(8*dpi),(float)((10+36*k++)*dpi));
+                    g.Flush();
+                    DownloadAction state;
+                    System.Drawing.Rectangle box;
+                    var ok=MenuProof.ReadDirect((z,c)=>ScreenText.ReadAdjusted(b,z,c)
+                        .Select(l=>new MenuProof.Caption(l.Text,l.Bounds)).ToArray(),false,b.Size,dpi,out state,out box);
+                    if(ok&&state==DownloadAction.Start)
+                        ok=MenuProof.CompleteLine(box,b.Size,dpi,(x,y)=>b.GetPixel(x,y).ToArgb());
+                    var expect=label=="复制"?DownloadAction.None:label=="取消下载"?DownloadAction.Waiting:
+                        label=="下载文件"||label=="下载"||label=="接收"?DownloadAction.Start:DownloadAction.Blocked;
+                    if(expect==DownloadAction.Blocked?ok:!ok||state!=expect||box.Bottom>=42*dpi){
+                        failures++;
+                        Console.WriteLine("OCR "+dpi+" dark="+dark+" label="+label+" result="+(ok?state.ToString():"rejected"));
+                    }
+                    count++;
+                }
+            }
+            Check(failures==0,failures+" failed of "+count+" Windows OCR menu cases");
+            Console.WriteLine("PASS "+count+" in-memory Windows OCR menu cases across three scales and two themes.");
+        }
         [STAThread]
         static int Main(string[] args){
             try{
                 Forms.Application.EnableVisualStyles();
+                if(args.Contains("--menu-ocr")){CheckMenuOcr();return 0;}
                 string folder=args.Length==0?"build/surface":args[0];Directory.CreateDirectory(folder);Paint(folder,args.Contains("--sequence"));
                 return 0;
             }catch(Exception e){Console.WriteLine(e.ToString());return 1;}

@@ -7,8 +7,8 @@ using System.Windows.Forms;
 [assembly:AssemblyTitle("随附")]
 [assembly:AssemblyProduct("SuiFu")]
 [assembly:AssemblyDescription("随附 · 两条横线，一次粘贴")]
-[assembly:AssemblyVersion("0.9.2.7")]
-[assembly:AssemblyFileVersion("0.9.2.7")]
+[assembly:AssemblyVersion("0.9.2.8")]
+[assembly:AssemblyFileVersion("0.9.2.8")]
 namespace SuiFu {
     internal static class Entry {
         [STAThread]

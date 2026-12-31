@@ -56,7 +56,11 @@ namespace System.Windows.Automation {
             if(Win.scenario=="unavailable")throw new ElementNotAvailableException();
             return Win.Desktop.Children.Single(e=>e.NativeWindowHandle==h.ToInt32());
         }
-        public static AutomationElement FromPoint(System.Windows.Point q)=>LayoutTests.RawHit??Win.Chat.Children.FirstOrDefault(e=>e.BoundingRectangle.Contains((int)q.X,(int)q.Y));
+        public static AutomationElement FromPoint(System.Windows.Point q){
+            bool Hit(AutomationElement e)=>e.BoundingRectangle.Contains((int)q.X,(int)q.Y);
+            var row=Win.Chat.Children.FirstOrDefault(Hit);
+            return LayoutTests.RawHit??row?.Children.FirstOrDefault(Hit)??row;
+        }
         public List<AutomationElement> Children=new();
         public AutomationElement Parent;
         public AutomationElement Current=>this;
@@ -64,7 +68,7 @@ namespace System.Windows.Automation {
         public int ProcessId=10,NativeWindowHandle;
         public Rectangle BoundingRectangle;
         public string ClassName="",Name="",AutomationId="",File="";
-        public bool IsEnabled=>true;
+        public bool IsEnabled=true;
         public bool IsOffscreen;
         public AutomationElement Add(AutomationElement e){e.Parent=this;Children.Add(e);return e;}
         public IEnumerable<AutomationElement> FindAll(TreeScope kind,ITest filter)=>Children.Where(e=>filter.Test(e)).ToArray();
@@ -88,7 +92,7 @@ namespace SuiFu {
             var file=Win.clipPath==null?(filesOnly?null:Win.clip):
                 filesOnly?LocalAttachment.Capture(Win.clipPath):ReadLocal(Win.clipPath);
             if(file==null)return 0;
-            if(video?!Formats.Video(file.Name):image?!Formats.Picture(file.Name):fromOcr?!VisualCards.MatchesLabel(file.Name,name):name!=file.Name)return 0;
+            if(!AcceptReply(file.Name,image,video,name,fromOcr,filesOnly))return 0;
             return Append(list,file,link);
         }
     }
@@ -158,6 +162,13 @@ namespace SuiFu {
                     if(item.Name=="图片")item.Name="[图片]";
                 }
             }
+            if(scenario.StartsWith("xlsx-")){
+                row("ChatFileItemView",80,658,268,110,"","first.xlsx");
+                row("ChatBubbleItemView",80,845,268,110,"文件\n截断的文件名…\n17K","second.xlsx");
+                row("ChatTextItemView",80,1020,268,46,"文件\n第三份.xlsx","");
+                DownloadRows();
+                return;
+            }
             if(scenario=="wrapped-zip"||scenario=="wrapped-stl"){
                 if(scenario=="wrapped-zip"){
                     row("ChatBubbleItemView",80,658,268,110,"文件\n工程_完整\n包.zip\n164.0M","工程_完整包.zip");
@@ -216,6 +227,7 @@ namespace SuiFu {
             }
             option("转发",()=>throw new Exception("unexpected command"));
             option("删除",()=>throw new Exception("unexpected command"));
+            if(scenario.StartsWith("xlsx-")&&hit.File=="first.xlsx"&&DownloadOptions(hit,option))return true;
             if(scenario=="menu"&&hit.File=="验收要求.pdf")return true;
             bool picture=Formats.Picture(hit.File);
             if(hit.File!="验收要求.pdf"||scenario!="save-only"&&scenario!="mismatch")option("复制",()=>{

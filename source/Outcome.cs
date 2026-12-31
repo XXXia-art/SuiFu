@@ -4,6 +4,14 @@ using System.Collections.Generic;
 using System.Drawing;
 namespace SuiFu {
     internal static partial class FilesIn {
+        // Only the legacy comparison workflow has an expected filename.
+        // DirectCopy trusts the file drop tied to the current menu command.
+        internal static bool AcceptReply(string name,bool image,bool video,string label,bool fromOcr,bool direct){
+            if(video)return Formats.Video(name);
+            if(image)return Asset.IsImage(name);
+            if(direct)return Formats.Accepts(name);
+            return fromOcr?VisualCards.MatchesLabel(name,label):String.Equals(name,label,StringComparison.OrdinalIgnoreCase);
+        }
         internal static int Append(List<Asset> list,Asset item,Action<Asset> link){
             if(item.Source!=null){
                 if(list.Any(f=>f.Source==null))return 0;

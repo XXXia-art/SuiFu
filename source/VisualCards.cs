@@ -159,6 +159,17 @@ namespace SuiFu {
                     starts.Clear();ends.Clear();first=last=-1;
                 }
             }
+            // A rounded bubble just above the selection can leave a single
+            // pixel row above a full empty separator. It cannot be targeted.
+            // Only discard that top remnant when a complete card follows.
+            if(answer.Any(c=>!c.Split)&&answer.Any(c=>c.Split&&c.Box.Y==0&&c.Box.Height==1)){
+                int gap=(int)Math.Ceiling(9*scale);
+                bool separated=span.Height>gap;
+                for(int y=span.Top+1;separated&&y<=span.Top+gap;y++)
+                    for(int x=pad;x<width-pad;x++)
+                        if(Distance(pixels[y*width+x],bg)>5){separated=false;break;}
+                if(separated)answer.RemoveAll(c=>c.Split&&c.Box.Y==0&&c.Box.Height==1);
+            }
             return answer.OrderBy(c=>c.Box.Top).ThenBy(c=>c.Box.Left).ToList();
         }
         // The generic folded-file glyph is slate grey in both themes. Look

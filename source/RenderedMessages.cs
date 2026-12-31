@@ -78,7 +78,7 @@ namespace SuiFu {
                 if(!ConfirmCard(frame,box))
                     throw new InvalidOperationException("微信卡片与所选画面不一致。");
                 string name=null;
-                if(card.File){
+                if(card.File&&!result.DirectCopy){
                     // Parse as a label only. A path must come from WeChat's
                     // just-confirmed menu, never from a name shown in chat.
                     var label=new Rectangle(box.X+3,box.Y+2,box.Width*74/100,box.Height-4);
@@ -106,7 +106,7 @@ namespace SuiFu {
                     if(name==null)throw new InvalidOperationException("无法确认文件名，请核对原件。");
                 }
                 Guard();
-                var row=card.Row=result.Seen.Add(card.Box,!card.File,name);
+                var row=card.Row=result.Seen.Add(card.Box,!card.File,name,result.DirectCopy);
                 if(row==null)throw new InvalidOperationException("选中卡片过多。");
                 box.Offset(area.Location);
                 hits.Add(new TargetRow{item=row,rect=box});
@@ -191,25 +191,31 @@ namespace SuiFu {
             var band=Rectangle.FromLTRB(bounds.Left+left,bounds.Top+edge,bounds.Right-edge,bounds.Bottom-edge);
             if(band.Width<68||band.Height<128||!SamePopup(menu,bounds)||!AtMenu(menu,band))return null;
             var snapshot=Win.Capture(band);
-            ScreenText.Line[] lines,secondPass;
+            Rectangle c,s=Rectangle.Empty;
+            DownloadAction transfer=DownloadAction.None;
+            bool verified;
             using(var b=Crop(snapshot,new Rectangle(Point.Empty,band.Size))){
                 if(b.Height>1750||b.Width>1750)return null;
-                lines=ScreenText.Read(b,1);
-                secondPass=ScreenText.Read(b,Math.Min(3,3500/Math.Max(b.Width,b.Height)));
+                Func<int,int,MenuProof.Caption[]> read=(zoom,contrast)=>{
+                    token.ThrowIfCancellationRequested();CheckClipboard();
+                    return ScreenText.ReadAdjusted(b,zoom,contrast)
+                        .Select(l=>new MenuProof.Caption(l.Text,l.Bounds)).ToArray();
+                };
+                verified=result.DirectCopy?MenuProof.ReadDirect(read,image,band.Size,scale,out transfer,out c)
+                    :MenuProof.Confirm(read(1,150),read(Math.Min(3,3500/Math.Max(b.Width,b.Height)),150),
+                        image,band.Size,scale,out c,out s);
             }
-            Rectangle c,s=Rectangle.Empty;
-            var one=lines.Select(l=>new MenuProof.Caption(l.Text,l.Bounds)).ToArray();
-            var two=secondPass.Select(l=>new MenuProof.Caption(l.Text,l.Bounds)).ToArray();
-            bool verified=result.DirectCopy?MenuProof.ConfirmCopy(one,two,image,band.Size,scale,out c)
-                                           :MenuProof.Confirm(one,two,image,band.Size,scale,out c,out s);
-            if(!verified){
+            if(!verified||transfer==DownloadAction.Start&&
+               !MenuProof.CompleteLine(c,band.Size,scale,(x,y)=>snapshot.Pixels[y*band.Width+x])){
                 Note("unconfirmed popup");return null;
             }
             var first=new Point(band.Left+c.Left+c.Width/2,band.Top+c.Top+c.Height/2);
             var second=new Point(band.Left+s.Left+s.Width/2,band.Top+s.Top+s.Height/2);
-            return new Popup{handle=menu,
-                Select=useSave=>{
-                    if(useSave&&result.DirectCopy)return false;
+            return new Popup{handle=menu,transfer=transfer,
+                Select=command=>{
+                    bool useSave=command==Command.Save;
+                    if(useSave&&result.DirectCopy||
+                       (command==Command.Download?transfer!=DownloadAction.Start:transfer!=DownloadAction.None))return false;
                     bool repainted;
                     if(SelectCaption(menu,bounds,band,snapshot,useSave?second:first,out repainted))return true;
                     if(!result.DirectCopy||!allowRefresh||!repainted)return false;
@@ -219,7 +225,7 @@ namespace SuiFu {
                     Pause(90);CheckClipboard();
                     if(!SamePopup(menu,bounds)||!AtMenu(menu,band))return false;
                     var fresh=ReadPopup(menu,bounds,image,false);
-                    return fresh!=null&&fresh.Select(false);
+                    return fresh!=null&&fresh.transfer==transfer&&fresh.Select(command);
                 },
                 Cancel=()=>CloseOwnPopup(menu,bounds)};
         }

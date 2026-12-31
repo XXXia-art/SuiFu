@@ -83,11 +83,7 @@ namespace SuiFu {
             int n=0;
             foreach(var path in paths){
                 try{
-                    if(!manual){
-                        var name=Path.GetFileName(path);
-                        if(video?!Formats.Video(name):image?!Asset.IsImage(name):fromOcr?!VisualCards.MatchesLabel(name,expectedName):
-                            !String.Equals(name,expectedName,StringComparison.OrdinalIgnoreCase))continue;
-                    }
+                    if(!manual&&!AcceptReply(Path.GetFileName(path),image,video,expectedName,fromOcr,filesOnly))continue;
                     var a=filesOnly?LocalAttachment.Capture(path):ReadLocal(path);
                     if(a!=null)n+=Append(list,a,link);
                 }catch{}

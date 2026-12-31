@@ -8,10 +8,12 @@ namespace SuiFu {
     sealed partial class WeChatMenu {
         const uint CancelPopup=0x10;
         static readonly string[] SaveNames={"另存为...","另存为…","另存为","另存為...","另存為…","另存為","Save as...","Save as…","Save as"};
+        enum Command { Copy, Save, Download }
         class Popup {
-            public AutomationElement copy,save;
+            public AutomationElement copy,save,download;
+            public DownloadAction transfer;
             public IntPtr handle;
-            public Func<bool,bool> Select {get;set;}
+            public Func<Command,bool> Select {get;set;}
             public Action Cancel {get;set;}
             public bool CanCopy {get{return copy!=null||Select!=null;}}
             public bool CanSave {get{return save!=null||Select!=null;}}
@@ -33,8 +35,16 @@ namespace SuiFu {
                     new PropertyCondition(AutomationElement.ClassNameProperty,"mmui::XMenuView")));
                 foreach(AutomationElement button in nodes){
                     var d=button.Current;
-                    if(d.IsOffscreen||!d.IsEnabled||d.ProcessId!=(int)pid)continue;
+                    if(d.IsOffscreen||d.ProcessId!=(int)pid)continue;
                     var caption=Compact(d.Name);
+                    var action=MenuProof.Download(caption);
+                    if(result.DirectCopy&&action!=DownloadAction.None){
+                        if(menu.transfer!=DownloadAction.None||!d.IsEnabled&&action==DownloadAction.Start)
+                            menu.transfer=DownloadAction.Blocked;
+                        else{menu.transfer=action;menu.download=button;}
+                        continue;
+                    }
+                    if(!d.IsEnabled)continue;
                     if(CopyNames.Contains(caption,StringComparer.OrdinalIgnoreCase)){
                         if(menu.copy!=null)return null;menu.copy=button;
                     }
@@ -87,17 +97,21 @@ namespace SuiFu {
                 }catch{}
             }
         }
-        bool InvokeMenu(Popup menu,bool save){
+        bool InvokeMenu(Popup menu,Command command){
+            bool save=command==Command.Save,download=command==Command.Download;
             if(save&&result.DirectCopy)return false;
-            if(menu.Select!=null)return menu.Select(save);
-            var node=save?menu.save:menu.copy;
+            if(download&&(!result.DirectCopy||menu.transfer!=DownloadAction.Start))return false;
+            if(menu.Select!=null)return menu.Select(command);
+            var node=download?menu.download:save?menu.save:menu.copy;
             if(node==null||!Owner(menu.handle,pid))return false;
             var foreground=Win.GetForegroundWindow();
             if(foreground!=menu.handle&&foreground!=target)return false;
             var current=node.Current;
-            if(!current.IsEnabled||current.IsOffscreen||!Owner(menu.handle,pid)||
-               !(save?SaveNames:CopyNames).Contains(Compact(current.Name),StringComparer.OrdinalIgnoreCase))return false;
-            token.ThrowIfCancellationRequested();
+            string label=Compact(current.Name);
+            if(!current.IsEnabled||current.IsOffscreen||current.ProcessId!=(int)pid||!Owner(menu.handle,pid)||
+               (download?MenuProof.Download(label)!=DownloadAction.Start:
+                !(save?SaveNames:CopyNames).Contains(label,StringComparer.OrdinalIgnoreCase)))return false;
+            token.ThrowIfCancellationRequested();CheckClipboard();
             object invoke;
             if(node.TryGetCurrentPattern(InvokePattern.Pattern,out invoke)){
                 ((InvokePattern)invoke).Invoke();
@@ -128,8 +142,12 @@ namespace SuiFu {
         }
         void Take(TargetRow hit,Frame frame,bool allowPhotoRetry=true){
             var item=hit.item;
-            Popup popup=OpenMenu(hit,frame);
-            if(popup==null){item.issue="无法定位这条消息的菜单";return;}
+            bool waited;
+            Popup popup=FileMenu(hit,frame,out waited);
+            if(popup==null){
+                item.issue=result.DirectCopy&&!item.image&&!item.video?"微信未提供可用的复制或下载命令":"无法定位这条消息的菜单";
+                return;
+            }
             Asset chosen=null,bitmap=null;
             bool allowSave=!result.DirectCopy&&popup.CanSave;
             string method="复制";
@@ -137,9 +155,9 @@ namespace SuiFu {
             bool invoked=false;
             try{CheckClipboard();}catch{Dismiss(popup);throw;}
             if(popup.CanCopy&&(!item.video||result.DirectCopy)){
-                if(InvokeMenu(popup,false)){
+                if(InvokeMenu(popup,Command.Copy)){
                     invoked=true;
-                    for(int i=0;i<18;i++){
+                    for(int i=0;i<(waited?80:18);i++){
                         Pause(65);var after=Win.GetClipboardSequenceNumber();
                         if(after==before)continue;
                         if(!Owner(Win.GetClipboardOwner(),pid))throw new InvalidOperationException("剪贴板已被其他程序更改，停止取件。");
@@ -162,7 +180,6 @@ namespace SuiFu {
                 if(!Back())throw new InvalidOperationException("微信菜单没有关闭或聊天位置已改变。");
                 popup=null;
             }
-            bool pdf=!item.image&&!item.video&&item.name!=null&&Formats.Extension(item.name)=="pdf";
             if(result.DirectCopy){
                 if(popup!=null){
                     Dismiss(popup);
@@ -181,27 +198,21 @@ namespace SuiFu {
                         Take(hit,frame,false);
                         return;
                     }
-                    item.issue=item.image?"未取得图片文件，请先在微信查看原图":pdf?"PDF 未取到，请重新下载":"微信未提供可复制的文件";
+                    item.issue=item.image?"未取得图片文件，请先在微信查看原图":"微信未提供文件路径，请在微信中确认下载";
                     return;
-                }
-                if(!item.image&&!item.video){
-                    if(rendered?!VisualCards.MatchesLabel(chosen.Name,item.name):
-                       !String.Equals(chosen.Name,item.name,StringComparison.OrdinalIgnoreCase)){
-                        item.issue="文件名与消息卡片不符";return;
-                    }
-                    item.name=chosen.Name;
                 }
                 Guard();
                 Attach(item,chosen,"复制");
                 return;
             }
+            bool pdf=!item.image&&!item.video&&item.name!=null&&Formats.Extension(item.name)=="pdf";
             Asset saved=null;bool saving=false;
             if(allowSave&&(chosen==null||pdf||item.image)){
                 // Use the same verified card again. Opening a different popup
                 // or switching chats must not silently confirm the first copy.
                 if(popup==null)popup=OpenMenu(hit,frame);
                 if(popup!=null){
-                    if(InvokeMenu(popup,true)){saving=true;saved=SaveFromDialog(item);}
+                    if(InvokeMenu(popup,Command.Save)){saving=true;saved=SaveFromDialog(item);}
                     else Dismiss(popup);
                 }
             }else if(popup!=null)Dismiss(popup);

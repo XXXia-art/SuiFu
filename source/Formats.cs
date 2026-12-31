@@ -66,6 +66,19 @@ namespace SuiFu {
         static readonly Regex sizeLine=new Regex(@"^\s*\d{1,12}(?:[.,]\d{1,3})?\s*(?:B|[KMGT](?:i?B)?)\s*$",RegexOptions.IgnoreCase);
         internal static bool SizeLine(string text){return sizeLine.IsMatch(text);}
         internal static bool FileCard(string text){return cardHeader.IsMatch(text);}
+        // A shortcut only needs the kind of the message. Never parse the
+        // displayed filename or turn prose about a file into a target.
+        internal static bool DirectMessage(string cls,string text,bool generic,out bool image){
+            image=cls=="mmui::ChatImageItemView";
+            if(image||cls=="mmui::ChatFileItemView")return true;
+            if(cls!="mmui::ChatBubbleItemView"&&cls!="mmui::ChatBubbleReferItemView")return false;
+            text=(text??"").Trim();
+            if(imgTag.IsMatch(text)){image=true;return true;}
+            if(FileCard(text))return true;
+            if(generic)return false;
+            var tag=fileTag.Match(text);
+            return tag.Success&&tag.Index==0||new[]{"文件","檔案","File"}.Contains(text,StringComparer.OrdinalIgnoreCase);
+        }
         public static bool Describe(string cls,string text,out bool image,out string name){
             name=null;image=cls=="mmui::ChatImageItemView";
             if(image)return true;

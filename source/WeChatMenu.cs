@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 using System.Linq;
 
 namespace SuiFu {
-    // Limited to ordinary Copy / Save As in the user's foreground WeChat.
+    // Shortcut: Copy and explicit file downloads in the foreground WeChat.
     // No global clicks, no Enter key, no forwarding or sending commands.
     sealed partial class WeChatMenu {
         readonly IntPtr target;
@@ -154,25 +154,25 @@ namespace SuiFu {
                 }
                 bool img=false;string label=null;
                 bool voice=cls=="mmui::ChatVoiceItemView";
-                string text=voice?"":data.Name;
+                string text=voice||result.DirectCopy&&cls=="mmui::ChatFileItemView"?"":data.Name;
                 // Generic rows must use a complete media marker or a file
                 // card with its own name line. A filename in prose is inert.
                 if(generic){
                     text=(text??"").Trim();
                     if(text.Length==0||text.Length>1200)continue;
                     if(text=="[语音]"||text=="[語音]"||text=="[Voice]")voice=true;
-                    if(!voice&&!Formats.VideoMessage(cls,text)){
-                        if(!Formats.Describe(cls,text,out img,out label))continue;
-                        if(!img&&!Formats.FileCard(text))continue;
-                    }
                 }
                 bool video=Formats.VideoMessage(cls,text);
-                if(!video&&!voice&&!Formats.Describe(cls,text,out img,out label))continue;
-                var item=result.Seen.Add(clipped,img,label);
+                if(!video&&!voice){
+                    if(result.DirectCopy){
+                        if(!Formats.DirectMessage(cls,text,generic,out img))continue;
+                    }else if(!Formats.Describe(cls,text,out img,out label)||generic&&!img&&!Formats.FileCard(text))continue;
+                }
+                var item=result.Seen.Add(clipped,img,label,result.DirectCopy);
                 if(item==null||tried.Contains(item))continue;
                 if(voice){item.voice=true;item.issue="语音消息无法自动取件，如有音频文件可补入";continue;}
                 if(video){item.video=true;item.issue="未取到视频文件";}
-                if(!video&&!img&&(label==null||!Formats.Accepts(label)))continue;
+                if(!result.DirectCopy&&!video&&!img&&(label==null||!Formats.Accepts(label)))continue;
                 hits.Add(new TargetRow{item=item,element=row,rect=r});
             }
             // Only the first, untouched screen may select a different provider.

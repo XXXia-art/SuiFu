@@ -7,6 +7,13 @@ namespace SuiFu {
     // never changes during attachment retrieval, even if the view overshoots it.
     internal sealed class Walk {
         readonly int[] pixels;
+        // Download progress and the file icon can repaint. Keep small private
+        // reference patches for replay, never write into the captured PNG.
+        sealed class DownloadPatch {
+            internal Rectangle box;
+            internal int[] pixels;
+        }
+        readonly List<DownloadPatch> downloads=new List<DownloadPatch>();
         readonly int w,h,view;
         Frame previous;
         public int At{get;private set;}
@@ -41,7 +48,42 @@ namespace SuiFu {
             pixels=bitmap;At=frozen.ViewTop;previous=frozen.Last;
             Direction=At*2+view<=Span.Top+Span.Bottom?-1:1;
         }
+        int Expected(int x,int y){
+            for(int i=downloads.Count-1;i>=0;i--){
+                var patch=downloads[i];var b=patch.box;
+                if(b.Contains(x,y))return patch.pixels[(y-b.Top)*b.Width+x-b.Left];
+            }
+            return pixels[y*w+x];
+        }
+        internal bool AfterDownload(Frame before,Frame now,Rectangle box){
+            if(!Within(box)||box.Top<0||box.Bottom>view||before.Width!=w||before.Height!=view||
+               now.Width!=w||now.Height!=view)return false;
+            // Do not relax a full-width accessibility row. For a normal
+            // file tile keep the upper left (including its title) identical.
+            if(box.Width<box.Height*1.45||box.Width>box.Height*3.5)
+                return Check(now)&&SamePixels(now,At,box);
+            bool changed=false;
+            int leftEnd=box.Left+box.Width*7/10,topEnd=box.Top+box.Height*53/100;
+            for(int y=box.Top;y<box.Bottom;y++)for(int x=box.Left;x<box.Right;x++){
+                int pos=y*w+x;
+                if(((before.Pixels[pos]^now.Pixels[pos])&0xffffff)==0)continue;
+                if(x<leftEnd&&y<topEnd)return false;
+                changed=true;
+            }
+            if(!changed)return Check(now)&&SamePixels(now,At,box);
+            if(!SamePixels(now,At,new Rectangle(0,0,w,view),box))return false;
+            var patch=new int[box.Width*box.Height];
+            for(int y=0;y<box.Height;y++)
+                Array.Copy(now.Pixels,(box.Top+y)*w+box.Left,patch,y*box.Width,box.Width);
+            box.Offset(0,At);
+            downloads.RemoveAll(p=>p.box==box);
+            downloads.Add(new DownloadPatch{box=box,pixels=patch});
+            return true;
+        }
         public bool SamePixels(Frame frame,int top,Rectangle area){
+            return SamePixels(frame,top,area,Rectangle.Empty);
+        }
+        bool SamePixels(Frame frame,int top,Rectangle area,Rectangle except){
             if(frame.Width!=w||frame.Height!=view)return false;
             var box=Rectangle.Intersect(area,new Rectangle(0,Math.Max(0,-top),w,Math.Max(0,Math.Min(view,h-top)-Math.Max(0,-top))));
             if(box.Width<18||box.Height<18)return false;
@@ -49,7 +91,8 @@ namespace SuiFu {
             long error=0;
             for(int y=box.Top+3;y<box.Bottom-3;y+=Math.Max(1,box.Height/103))
             for(int x=box.Left+3;x<box.Right-3;x+=Math.Max(1,box.Width/113)){
-                int a=frame.Pixels[y*w+x],b=pixels[(y+top)*w+x];
+                if(except.Contains(x,y))continue;
+                int a=frame.Pixels[y*w+x],b=Expected(x,y+top);
                 int d=Math.Max(Math.Abs((a&255)-(b&255)),Math.Max(Math.Abs(((a>>8)&255)-((b>>8)&255)),Math.Abs(((a>>16)&255)-((b>>16)&255))));
                 n++;if(d>25)bad++;error+=Math.Min(64,d);
             }
@@ -66,7 +109,7 @@ namespace SuiFu {
             bool changed=false;
             for(int y=box.Top;y<box.Bottom;y++)
                 for(int x=box.Left;x<box.Right;x++){
-                    int a=frame.Pixels[y*w+x],b=pixels[(y+At)*w+x];
+                    int a=frame.Pixels[y*w+x],b=Expected(x,y+At);
                     if(Math.Abs((a&255)-(b&255))<=25&&Math.Abs((a>>8&255)-(b>>8&255))<=25&&
                        Math.Abs((a>>16&255)-(b>>16&255))<=25)continue;
                     if(Math.Abs(x-cursor.X)>pad||Math.Abs(y-cursor.Y)>pad)return false;
@@ -84,9 +127,8 @@ namespace SuiFu {
         internal bool PatchMatches(Rectangle box,int[] patch){
             if(!Within(box)||box.Top<0||box.Bottom>view||patch==null||patch.Length!=box.Width*box.Height)return false;
             for(int y=0;y<box.Height;y++){
-                int offset=(At+box.Top+y)*w+box.Left;
                 for(int x=0;x<box.Width;x++)
-                    if(((patch[y*box.Width+x]^pixels[offset+x])&0xffffff)!=0)return false;
+                    if(((patch[y*box.Width+x]^Expected(box.Left+x,At+box.Top+y))&0xffffff)!=0)return false;
             }
             return true;
         }
@@ -104,9 +146,8 @@ namespace SuiFu {
             long loss=0;int n=0;
             int step=Math.Max(2,w/stride);
             for(int y=low;y<high;y+=Math.Max(1,(high-low)/stride)){
-                int pos=(top+y)*w;
                 for(int x=4+(y%step);x<w-4;x+=step) {
-                    int a=f.Pixels[y*w+x],b=pixels[pos+x];
+                    int a=f.Pixels[y*w+x],b=Expected(x,y+top);
                     loss+=Math.Min(80,Math.Abs((a&255)-(b&255))+Math.Abs(((a>>8)&255)-((b>>8)&255)));
                     n++;
                 }
@@ -172,12 +213,12 @@ namespace SuiFu {
                 return covered.Contains(b);
             }));}
         }
-        public AttachmentRow Add(Rectangle b,bool image,string name){
+        public AttachmentRow Add(Rectangle b,bool image,string name,bool byPath=false){
             var existing=Rows.FirstOrDefault(r=>r.IsMatch(b,image,name));
             if(existing!=null)return existing;
             if(Rows.Count>=90){Overflow=true;return null;}
             var row=new AttachmentRow{bounds=b,name=name,image=image,issue="未取到原件",method=""};
-            if(!image&&(name==null||!Formats.Accepts(name)))row.issue=name==null?"文件名不完整":"暂不支持此格式";
+            if(!byPath&&!image&&(name==null||!Formats.Accepts(name)))row.issue=name==null?"文件名不完整":"暂不支持此格式";
             Rows.Add(row);return row;
         }
         public bool Reliable{

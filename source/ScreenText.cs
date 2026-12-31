@@ -11,7 +11,7 @@ using System.Threading.Tasks;
 namespace SuiFu {
     // Project Windows.Media.Ocr only on Windows 10+ with an installed language.
     // No SDK, service, file or language download is needed on the target PC.
-    // Only menu captions and the selected file label are passed to this class.
+    // The shortcut reads menu commands only. Label OCR is for the classic build.
     internal static class ScreenText {
         internal sealed class Line {
             public string Text;
@@ -72,6 +72,9 @@ namespace SuiFu {
         }
         static readonly Lazy<Projection> local=new Lazy<Projection>(()=>new Projection());
         internal static Line[] Read(Bitmap original,int scale) {
+            return ReadAdjusted(original,scale,150);
+        }
+        internal static Line[] ReadAdjusted(Bitmap original,int scale,int contrast) {
             if(scale<1||scale>4||original.Width*scale>3500||original.Height*scale>3500)
                 throw new ArgumentException("菜单或文字区域超出范围。");
             int w=original.Width*scale,h=original.Height*scale;
@@ -91,7 +94,7 @@ namespace SuiFu {
             for(int i=0;i<pixels.Length;i+=4){
                 int value=(pixels[i]+2*pixels[i+1]+pixels[i+2])/4;
                 if(invert)value=255-value;
-                byte level=(byte)Math.Max(0,Math.Min(255,(value-128)*3/2+128));
+                byte level=(byte)Math.Max(0,Math.Min(255,(value-128)*contrast/100+128));
                 pixels[i]=pixels[i+1]=pixels[i+2]=level;pixels[i+3]=255;
             }
             return local.Value.Read(pixels,w,h,scale);

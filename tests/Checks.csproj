@@ -30,5 +30,6 @@
     <Compile Include="../source/MenuProof.cs"/>
     <Compile Include="../source/WeChatMenu.cs"/>
     <Compile Include="../source/MessageCommands.cs"/>
+    <Compile Include="../source/FileDownload.cs"/>
   </ItemGroup>
 </Project>

@@ -151,6 +151,7 @@ static class NativeTests {
         Directory.CreateDirectory(temp);
         PocketTests.Run();
         DirectPathTests.Run(variant=>Choose(482,1176,variant,direct:true));
+        FileDownloadTests.Run(variant=>Choose(482,1176,variant,direct:true));
         CheckReferences();
         StorageTests.Run((variant)=>Choose(482,1176,variant),temp);
         var down=Choose(482,1176);

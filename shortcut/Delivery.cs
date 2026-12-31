@@ -42,6 +42,7 @@ namespace SuiFu {
             }else if(file.Name.StartsWith("剪贴板副本-",StringComparison.Ordinal)||!Asset.Valid(file.Name,file.Bytes))return false;
             if(row.image)return r.DirectCopy?Asset.IsImage(file.Name):PhotoProof.Usable(file,row.bounds);
             if(row.video)return Formats.Video(file.Name);
+            if(r.DirectCopy)return Formats.Accepts(file.Name);
             return !string.IsNullOrEmpty(row.name)&&string.Equals(file.Name,row.name,StringComparison.OrdinalIgnoreCase);
         }
         public static Delivery Prepare(Outcome r){
@@ -91,8 +92,8 @@ namespace SuiFu {
             if(job.NeedsReference)job.Reason="请选择原 PDF 核对";
             if(!assembled){
                 var first=r.Seen.Rows.FirstOrDefault(x=>x.issue!=null&&
-                    (x.issue.Contains("PDF")||x.issue.Contains("缩略图")||x.issue.Contains("图片")));
-                if(first!=null)job.Reason=first.issue;
+                    (x.issue.Contains("PDF")||x.issue.Contains("缩略图")||x.issue.Contains("图片")||x.issue.Contains("下载")));
+                if(first!=null&&!job.Reason.Contains("下载")&&!job.Reason.Contains("剪贴板"))job.Reason=first.issue;
                 if(job.Reason.Length==0)job.Reason="部分附件无法确认";
             }
             if(assembled&&job.Pins.Count>0&&r.ChatPixels!=null){

@@ -118,6 +118,9 @@ namespace SuiFu {
             return Rectangle.FromLTRB(rect.left,rect.top,rect.right,rect.bottom);
         }
         static string ShortReason(string reason){
+            if(reason.Contains("下载")&&reason.Contains("画面"))return "下载期间画面有变，未整批复制";
+            if(reason.Contains("下载尚未完成"))return "请等微信下载完成后重试";
+            if(reason.Contains("下载")&&!reason.Contains("图片")&&!reason.Contains("PDF"))return "请在微信中检查文件下载后重试";
             if(reason.Contains("文字识别"))return "本机文字识别不可用，未整批复制";
             if(reason.Contains("文件名")&&!reason.Contains("PDF"))return "文件名无法核对，未整批复制";
             if(reason.Contains("PDF"))return reason.Contains("内容不同")||reason.Contains("文件名不同")?

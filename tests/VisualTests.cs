@@ -41,6 +41,14 @@ static class VisualTests {
         Must(Find(0,doc.Top+Px(23)).Any(r=>r.Split),"cut file accepted");
         Must(Find(doc.Bottom-3,h).Any(r=>r.Split),"bottom strip accepted");
         Must(Find(0,doc.Top+1).Any(r=>r.Split),"one pixel strip accepted");
+        var tail=Find(image.Bottom-1,h);
+        Must(tail.Count==1&&tail[0].File&&!tail[0].Split,"stray top edge hid a later file");
+        Must(Find(image.Bottom-2,h).Any(r=>r.Split),"two pixel cut accepted");
+        Must(Find(image.Bottom-1,doc.Top-4).Any(r=>r.Split),"only clipped picture accepted");
+        int marker=image.Bottom*w+image.Left;
+        pixels[marker]=tile;
+        Must(Find(image.Bottom-1,h).Any(r=>r.Split),"no separating gap");
+        pixels[marker]=bg;
         // In the generic file glyph the blue/grey contrast is lower than
         // the colour threshold used for red PDF and orange archive icons.
         int glyph=doc.Right-Px(47);
@@ -202,6 +210,33 @@ static class VisualTests {
         Must(!Copy(noSave,noSave.Append(At("复制",97)).ToArray()),"ambiguous copy-only command");
         Must(!Copy(noSave,noSave.Select(x=>x.Copy?At("复制链接",17):x).ToArray()),"copy link as copy");
         Must(!Copy(noSave,noSave.Select(x=>x.Copy?At("复制",117):x).ToArray()),"moved menu while copying");
+        MenuProof.Caption[] Commands(string label)=>new[]{At(label,17,82),At("复制",47),At("转发",77),
+            At("多选",107),At("删除",137)};
+        bool Action(MenuProof.Caption[] a,MenuProof.Caption[] b,DownloadAction expected)=>
+            MenuProof.DirectCommand(a,b,false,new Size(140,205),1,out var state,out var box)&&
+            state==expected&&box.Top==17;
+        foreach(string label in new[]{"下载","下 载 文 件","接收","下載檔案","Download file","Receive file"})
+            Must(Action(Commands(label),Commands(label),DownloadAction.Start),"download command "+label);
+        foreach(string label in new[]{"下载中…","正在下载","取消下载","暂停下载","Cancel download"})
+            Must(Action(Commands(label),Commands(label),DownloadAction.Waiting),"pending command "+label);
+        foreach(string label in new[]{"打开","下载到…","下载并打开","下载全部","复制链接","另存为…","转发","Download to..."})
+            Must(MenuProof.Download(label)==DownloadAction.None&&!Action(Commands(label),Commands(label),DownloadAction.Start),
+                "unsafe download "+label);
+        var get=Commands("下载文件");
+        Must(!Action(get,Commands("接收"),DownloadAction.Start)&&
+             !Action(get,Commands("打开"),DownloadAction.Start)&&
+             !Action(get,get.Append(At("接收",172)).ToArray(),DownloadAction.Start),"ambiguous download");
+        var split=Commands("下载").Append(At("并打开",18)).ToArray();
+        Must(!Action(split,split,DownloadAction.Start),"split compound command");
+        Must(!MenuProof.CompleteLine(new Rectangle(40,5,28,14),new Size(160,40),1,
+            (x,y)=>x>8&&x<67?0xffffff:0),"unread cancel prefix");
+        Must(!MenuProof.CompleteLine(new Rectangle(6,5,28,14),new Size(160,40),1,
+            (x,y)=>x>=6&&x<96?0xffffff:0),"unread open suffix");
+        Must(!MenuProof.ReadDirect((z,c)=>c==150?(z==1?Commands("下载并打开"):get):get,
+            false,new Size(140,205),1.5,out _,out _),"retry ignored a conflicting command");
+        var direct=new[]{At("复制文件",17),At("转发",47),At("多选",77),At("删除",107)};
+        Must(Action(direct,direct,DownloadAction.None),"file copy required show-in-folder");
+        Must(!MenuProof.DirectCommand(get,get,true,new Size(140,205),1,out _,out _),"file command on photo");
         Must(!Ok(menu,zoom,true),"file menu as picture");
         var image=menu.ToArray();image[3]=At("用窗口打开",110,98);
         Must(Ok(image,image,true)&&!Ok(menu,image),"ambiguous popup");
